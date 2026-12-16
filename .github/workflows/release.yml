@@ -33,8 +33,12 @@ jobs:
           channel: stable
           cache: true
 
+      # 该 action 的 packages 默认值是 'tools platform-tools'，而 Google 已不再发布 legacy
+      # 'tools' 包，会以 Failed to find package 'tools' 失败，故显式指定只装 platform-tools
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
 
       - name: Accept Android licenses
         run: yes | sdkmanager --licenses > /dev/null || true
