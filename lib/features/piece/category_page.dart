@@ -54,7 +54,7 @@ class _CategoryPageState extends ConsumerState<CategoryPage> {
           await ref.read(categoryRepositoryProvider).getById(widget.categoryId!);
       if (cat != null) {
         _nameCtrl.text = cat.name;
-        _priceCtrl.text = Money.format(cat.unitPriceCents);
+        _priceCtrl.text = Money.formatUnitPrice(cat.unitPriceUnits);
         _imagePath = cat.imagePath;
         _companyId = cat.companyId;
       }
@@ -98,7 +98,7 @@ class _CategoryPageState extends ConsumerState<CategoryPage> {
     if (name.isEmpty) {
       name = await _nextAutoName(_companyId!);
     }
-    final priceCents = Money.tryParseCents(_priceCtrl.text) ?? 0;
+    final priceUnits = Money.tryParseUnitPrice(_priceCtrl.text) ?? 0;
     setState(() => _saving = true);
 
     final repo = ref.read(categoryRepositoryProvider);
@@ -133,7 +133,7 @@ class _CategoryPageState extends ConsumerState<CategoryPage> {
         await repo.update(old.copyWith(
           name: name,
           imagePath: _imagePath,
-          unitPriceCents: priceCents,
+          unitPriceUnits: priceUnits,
           updatedAt: now,
         ));
       }
@@ -142,7 +142,7 @@ class _CategoryPageState extends ConsumerState<CategoryPage> {
         companyId: _companyId!,
         name: name,
         imagePath: _imagePath,
-        unitPriceCents: priceCents,
+        unitPriceUnits: priceUnits,
         createdAt: now,
         updatedAt: now,
       ));
@@ -221,6 +221,7 @@ class _CategoryPageState extends ConsumerState<CategoryPage> {
                   decoration: const InputDecoration(
                     labelText: '单价（元/件）',
                     prefixText: '¥ ',
+                    helperText: '支持 4 位小数，最低 0.0001 元',
                   ),
                 ),
                 const SizedBox(height: 24),

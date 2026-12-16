@@ -7,7 +7,7 @@ class PieceRecord {
   final int categoryId;
   final String categoryNameSnapshot; // 录入时的品类名快照
   final double quantity; // 数量（可小数）
-  final int unitPriceCents; // 录入时单价快照（分）
+  final int unitPriceUnits; // 录入时单价快照（万分之一元/件）
   final int workDate; // 工作日期 ms（当天 00:00）
   final String? remark;
   final int createdAt;
@@ -20,7 +20,7 @@ class PieceRecord {
     required this.categoryId,
     required this.categoryNameSnapshot,
     required this.quantity,
-    required this.unitPriceCents,
+    required this.unitPriceUnits,
     required this.workDate,
     this.remark,
     required this.createdAt,
@@ -29,7 +29,8 @@ class PieceRecord {
   });
 
   /// 金额（分）：单价 × 数量，四舍五入
-  int get amountCents => (unitPriceCents * quantity).round();
+  int get amountCents =>
+      (unitPriceUnits * quantity / Money.unitsPerCent).round();
 
   String get amountYuan => Money.format(amountCents);
 
@@ -39,7 +40,7 @@ class PieceRecord {
     int? categoryId,
     String? categoryNameSnapshot,
     double? quantity,
-    int? unitPriceCents,
+    int? unitPriceUnits,
     int? workDate,
     String? remark,
     int? createdAt,
@@ -53,7 +54,7 @@ class PieceRecord {
       categoryNameSnapshot:
           categoryNameSnapshot ?? this.categoryNameSnapshot,
       quantity: quantity ?? this.quantity,
-      unitPriceCents: unitPriceCents ?? this.unitPriceCents,
+      unitPriceUnits: unitPriceUnits ?? this.unitPriceUnits,
       workDate: workDate ?? this.workDate,
       remark: remark ?? this.remark,
       createdAt: createdAt ?? this.createdAt,
@@ -68,7 +69,8 @@ class PieceRecord {
         'category_id': categoryId,
         'category_name_snapshot': categoryNameSnapshot,
         'quantity': quantity,
-        'unit_price_cents': unitPriceCents,
+        // 列名为历史遗留，v2 起存放「万分之一元」
+        'unit_price_cents': unitPriceUnits,
         'work_date': workDate,
         'remark': remark,
         'created_at': createdAt,
@@ -83,7 +85,7 @@ class PieceRecord {
         categoryNameSnapshot:
             (map['category_name_snapshot'] as String?) ?? '',
         quantity: (map['quantity'] as num).toDouble(),
-        unitPriceCents: (map['unit_price_cents'] as int?) ?? 0,
+        unitPriceUnits: (map['unit_price_cents'] as int?) ?? 0,
         workDate: map['work_date'] as int,
         remark: map['remark'] as String?,
         createdAt: map['created_at'] as int,

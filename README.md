@@ -12,12 +12,14 @@
 ### 1. 数据存储与同步
 
 * 本地数据使用 **SQLite** 存储，**离线优先**：任何操作都不依赖网络，先写本地。
-* 使用 **WebDAV** 协议把数据同步到服务器：连接配置好后，在服务器上使用（或自动创建）`worklog` 文件夹存放数据，也允许用户自定义文件夹路径。
-* 同步策略：**手动同步 + 自动同步**
-  * 设置页提供「立即同步」按钮，并显示上次同步时间与结果。
-  * 在 App 启动、退出、记录发生变更后自动触发同步（有网络时）。
-  * 冲突处理：以**记录的修改时间较新者**为准；每次同步前把服务器端的旧文件保留一份备份（如 `*.bak`），避免误覆盖导致数据全丢。
-  * 未配置 WebDAV 时，同步入口可见但置灰/提示「未配置」，不影响本地使用。
+* 使用 **WebDAV** 协议把数据库文件备份到服务器：连接配置好后，在服务器上使用（或自动创建）`worklog` 文件夹存放 `worklog.db`，也允许用户自定义文件夹路径。
+* 同步方式：
+  * 设置页提供「备份到服务器」「从服务器恢复」两个按钮，并显示上次同步时间与结果。
+  * **自动同步**：App 启动 / 切到后台 / 退出，以及数据发生变更后（计件、计时录入与编辑、删除、回收站恢复/清空、公司与品类增删改、清理过期记录）都会自动同步；本地有新数据则上传备份，服务器更新则拉取恢复。
+  * **防误覆盖**：本地还没有任何数据时（如刚装好）不会用空库覆盖服务器，而是从服务器恢复；覆盖前旧文件分别保留为远端 `.bak` 与本地 `worklog.db.local.bak`。
+  * **首次启动引导**：可选择「直接开始」，或先配置 WebDAV 从服务器恢复已有数据。
+  * 未配置 WebDAV 时所有本地功能不受影响，仅同步不可用。
+  * 图片不参与同步（见文末注意事项）。
 
 ### 2. 首页
 
@@ -28,13 +30,14 @@
   * 本月截止当前时间挣了多少钱
 * **按公司拆分今日工资**：一天跑多家公司时，可展开查看每家今日收入。
 * **最近记录列表**：展示最近几条计件/计时记录，方便确认「刚才记上了没」，并可直接进入编辑。
-* **本月统计条**：本月已工作天数、本月总工时。
-* AppBar 中可以切换公司、设定默认公司（每次打开软件时的公司）。
+* **本月统计条**：本月已工作天数、本月总工时、本月工资。
+* AppBar 中可以切换公司；「设为当前/默认」在公司管理页操作。**每次启动会自动把默认公司设为当前公司**，未设置默认时沿用上次选择。
 
 ### 3. 计件
 
 * 点击「计件」后可选择品类并记录数量；品类不存在时可以新增。
-* 品类字段：**名称**、**图片**（可选，拍照或从相册选）、**单价**。
+* 品类字段：**名称**、**图片**（可选，拍照或从相册选）、**单价**（元/件）。
+  * 单价支持 **4 位小数**（如 0.0125 元/件），适合小商品计件；展示时至少 2 位小数，多余的 0 不显示（0.5 元显示为 `0.50`）。
   * 因为老妈不识字，优先用**图片+大图标网格**呈现品类，名称仅作辅助；名称不设置时自动生成（如「品类1」），事后由我们替她修改。
   * 同一家公司内品类名称唯一；品类属于当前公司，**公司之间的品类互相独立**。
 * 录入交互：选中品类 → 用大号「−/＋」步进和数字键盘输入数量 → 保存（日期默认今天，可改）。
@@ -65,16 +68,16 @@
 ### 6. 历史数据管理页面
 
 * 按公司查看、删除、导出历史数据，包括计件记录、计时记录。
-* 支持按公司、按月、按类型（计件/计时）筛选，展示月度汇总（条数、数量、工时、金额）。
-* 导出格式：**CSV**（通用、Excel/WPS 可直接打开），可选导出后调起系统分享。
+* 支持按公司、时间（**今日 / 本周 / 本月 / 今年** 快捷选择，或指定月份）、类型（计件/计时）筛选，展示区间汇总（条数、数量、工时、金额）。
+* 导出格式：**CSV**（通用、Excel/WPS 可直接打开），通过系统「保存文件」对话框保存到手机本地，不再走分享。
 * 删除为**软删除**：记录进入「回收站」，可恢复；回收站默认保留 30 天后清空。
 
 ### 7. 设置页面
 
-* 应用主题：**跟随系统 / 亮色 / 暗色**（默认亮色） + 大字号模式。**不做多语言，仅中文**。
-* 应用更新检查。
+* 应用主题：**跟随系统 / 亮色 / 暗色**。**不做多语言，仅中文**（系统日期选择器等组件也固定中文）。
+* 应用更新检查：读取自建 `update.json` 版本清单，有新版本时应用内下载 APK 并拉起系统安装器（见「应用更新与发布」）。
 * WebDAV 服务信息配置（地址、用户名、密码、远程文件夹），配置好后支持**测试连接**、查看上次同步时间。
-* 立即同步 / 数据导入导出 / 回收站入口。
+* 备份到服务器 / 从服务器恢复 / 回收站 / 清理过期记录入口。
 
 ## 计算规则
 
@@ -87,27 +90,27 @@
 ```
 
 * **单价快照**：每条记录保存录入当时的单价，后续修改品类单价或公司默认工时单价，**不影响已产生的记录与历史工资**。
-* 金额以「分」为单位做整数运算，展示时保留 2 位小数；工时以「分钟」为单位存储，输入时按小时换算。
+* 金额以「分」为单位做整数运算，展示时保留 2 位小数；计件单价单独以「万分之一元」为整数单位存储（支持 4 位小数），计算金额时再按分四舍五入。工时以「分钟」为单位存储，输入时按小时换算。
 * 时间归属：按记录的**工作日期**（用户选择的日期）统计今日/本月，而非创建时间。
 
 ## 数据模型（草案）
 
 | 表 | 关键字段 |
 | --- | --- |
-| `companies` | id, name, address, phone, default_hourly_rate, created_at, updated_at, deleted_at |
-| `categories` | id, company_id, name, image_path, unit_price, created_at, updated_at, deleted_at |
-| `piece_records` | id, company_id, category_id, category_name_snapshot, quantity, unit_price_snapshot, work_date, created_at, updated_at, deleted_at |
-| `time_records` | id, company_id, hours_minutes, hourly_rate_snapshot, work_date, created_at, updated_at, deleted_at |
-| `settings` | key, value（默认公司、主题、当前公司、WebDAV 配置等） |
-| `sync_meta` | last_sync_at, remote_etag, last_error |
+| `companies` | id, name, address, phone, default_hourly_rate_cents, created_at, updated_at, deleted_at |
+| `categories` | id, company_id, name, image_path, unit_price_cents（v2 起存放「万分之一元」）, created_at, updated_at, deleted_at |
+| `piece_records` | id, company_id, category_id, category_name_snapshot, quantity, unit_price_cents（录入时快照，万分之一元）, work_date, remark, created_at, updated_at, deleted_at |
+| `time_records` | id, company_id, minutes, hourly_rate_cents（录入时快照）, work_date, remark, created_at, updated_at, deleted_at |
 
 * 所有业务表带 `deleted_at`（软删除）与 `updated_at`（同步冲突比对）。
 * 记录中冗余 `company_id`，避免通过品类间接统计时受合并/删除影响。
+* 当前公司、默认公司、主题、WebDAV 配置与同步状态使用 `shared_preferences` 保存，没有独立的 `settings` / `sync_meta` 表。
 
 ## 页面与路由
 
 | 路由 | 页面 | 说明 |
 | --- | --- | --- |
+| `/welcome` | 首次启动引导 | 直接开始，或配置 WebDAV 从服务器恢复数据 |
 | `/` | 首页 | 工资卡片、计件/计时大按钮、最近记录、本月统计 |
 | `/piece` | 计件录入 | 品类图片网格 + 数量输入 |
 | `/piece/category` | 品类新增/编辑 | 拍照、名称、单价 |
@@ -135,21 +138,50 @@
 | 用途 | 选择 |
 | --- | --- |
 | 状态管理 | Riverpod |
-| 本地数据库 | `sqflite`（或 `drift`） |
+| 本地数据库 | `sqflite` |
 | 路由 | `go_router` |
 | WebDAV | `webdav_client` |
 | 本地偏好存储 | `shared_preferences` |
 | 图片选择 | `image_picker` |
 | 路径处理 | `path_provider` + `path` |
-| CSV 导出 | `csv` + `share_plus` |
-
-> 注：当前 [pubspec.yaml](pubspec.yaml) 中的 `material_ui: ^1.1.0` 不是官方 Material 库，后续开发时应移除。
+| CSV 导出 | `csv` + 系统「保存文件」对话框（自研 MethodChannel / SAF） |
+| 中文与格式化 | `flutter_localizations` + `intl` |
 
 ## 待定事项（已定）
 
 * 品类合并后的「撤销」功能：暂以二次确认 + 明细展示代替。
-* 应用更新检查的具体实现方式：自建版本接口。
+* 应用更新检查：已完成，采用自建 `update.json` 清单 + 应用内下载安装，见下一节。
+
+## 应用更新与发布
+
+### 版本清单 update.json
+
+仓库根目录的 [update.json](update.json) 就是客户端读取的「最新版本」声明，部署到可访问的静态地址即可（Gitee raw、GitHub raw、对象存储均可）：
+
+```json
+{
+  "versionCode": 2,
+  "versionName": "0.2.0",
+  "changelog": "1. 新增 xxx\n2. 修复 xxx",
+  "apkUrl": "https://github.com/<用户名>/<仓库>/releases/download/v0.2.0/worklog-v0.2.0-arm64-v8a.apk",
+  "force": false,
+  "minVersionCode": 1
+}
+```
+
+* `versionCode` 必须等于发布 APK 的 versionCode（即 `pubspec.yaml` 里 `version: x.y.z+N` 的 `N`），客户端用它判断是否有新版本。
+* `apkUrl` 必须是 **http(s) 直链**（Release 附件/对象存储）；蓝奏云分享页不是直链，不能用于应用内下载。
+* `force: true` 或当前版本低于 `minVersionCode` 时，更新弹窗不可关闭。
+* 客户端读取的清单地址在 [lib/core/constants.dart](lib/core/constants.dart) 的 `updateManifestUrls` 配置，可填多个按顺序兜底（如 Gitee 主、GitHub 备）。**目前该列表为空，需要在发版前填入。**
+
+### 发布流程
+
+1. 修改 `pubspec.yaml` 版本号（如 `0.2.0+2`）并提交。
+2. 打 tag 并推送：`git tag v0.2.0 && git push origin v0.2.0`。
+3. GitHub Actions（[.github/workflows/release.yml](.github/workflows/release.yml)）会自动构建分架构 APK 并创建 Release，附件名为 `worklog-v0.2.0-arm64-v8a.apk` 等。
+4. 把 `update.json` 的 `versionCode` / `versionName` / `changelog` / `apkUrl` 更新为本次发布的内容，并上传到清单地址。
 
 ## 注意事项
 
-* 图片同步问题：考虑到有些webdav容量太小（例如坚果云），不适合同步图片，因此图片同步可选，通过设置进行控制，可以在配置WebDAV服务信息时选择是否同步图片。
+* 图片同步：当前 WebDAV 同步只上传/下载数据库文件，**品类图片仍只保存在本机**，换机恢复后图片会缺失（显示占位图）。考虑到部分 WebDAV 容量太小（例如坚果云），「是否同步图片」作为后续可选项，尚未实现。
+* 更新安装：覆盖安装要求前后版本签名一致；正式对外发布前应配置固定 keystore，避免用户无法覆盖升级。

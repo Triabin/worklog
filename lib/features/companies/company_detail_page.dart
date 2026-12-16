@@ -93,6 +93,7 @@ class _CompanyDetailPageState extends ConsumerState<CompanyDetailPage> {
       ));
     }
     invalidateDataProviders(ref);
+    triggerAutoSync(ref);
     if (mounted) context.pop();
   }
 
@@ -119,7 +120,13 @@ class _CompanyDetailPageState extends ConsumerState<CompanyDetailPage> {
       if (cur == widget.companyId) {
         await ref.read(currentCompanyIdProvider.notifier).setCurrent(null);
       }
+      // 默认公司被删除时一并清空，避免下次启动指向已删除的公司
+      final settings = ref.read(settingsRepositoryProvider);
+      if (settings.defaultCompanyId == widget.companyId) {
+        await settings.setDefaultCompanyId(null);
+      }
       invalidateDataProviders(ref);
+      triggerAutoSync(ref);
       if (mounted) context.pop();
     }
   }
@@ -227,7 +234,7 @@ class _CategoryList extends ConsumerWidget {
                   leading: CategoryImage(relativePath: c.imagePath, size: 40),
                   title: Text(c.name),
                   subtitle:
-                      Text('¥${Money.format(c.unitPriceCents)}/件'),
+                      Text('¥${Money.formatUnitPrice(c.unitPriceUnits)}/件'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () =>
                       context.push('/piece/category?id=${c.id}'),

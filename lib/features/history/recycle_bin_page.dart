@@ -56,6 +56,7 @@ class _RecycleBinPageState extends ConsumerState<RecycleBinPage> {
                     .read(recordRepositoryProvider)
                     .purgeExpired(retentionDays: 0);
                 invalidateDataProviders(ref);
+                triggerAutoSync(ref);
                 _refresh();
               }
             },
@@ -99,6 +100,7 @@ class _RecycleBinPageState extends ConsumerState<RecycleBinPage> {
                               await repo.restoreTime(e.id);
                             }
                             invalidateDataProviders(ref);
+                            triggerAutoSync(ref);
                             _refresh();
                           },
                         ),
@@ -132,6 +134,8 @@ class _RecycleBinPageState extends ConsumerState<RecycleBinPage> {
                               } else {
                                 await repo.purgeTime(e.id);
                               }
+                              invalidateDataProviders(ref);
+                              triggerAutoSync(ref);
                               _refresh();
                             }
                           },

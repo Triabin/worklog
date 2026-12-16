@@ -6,6 +6,7 @@ import '../data/repositories/company_repository.dart';
 import '../data/repositories/record_repository.dart';
 import '../data/repositories/settings_repository.dart';
 import '../data/repositories/sync_repository.dart';
+import '../data/repositories/update_repository.dart';
 
 /// 在 main 中用已初始化好的实例 override
 final settingsRepositoryProvider = Provider<SettingsRepository>(
@@ -17,6 +18,7 @@ final categoryRepositoryProvider = Provider((ref) => CategoryRepository());
 final recordRepositoryProvider = Provider((ref) => RecordRepository());
 final syncRepositoryProvider =
     Provider((ref) => SyncRepository(ref.watch(settingsRepositoryProvider)));
+final updateRepositoryProvider = Provider((ref) => UpdateRepository());
 
 // ---- 当前公司 ----
 

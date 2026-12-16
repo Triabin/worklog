@@ -1,0 +1,76 @@
+name: Release APK
+
+# 推送 v 开头的 tag 时（如 v0.2.0）触发构建并自动创建 Release
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write # 创建 Release 需要写权限
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # 版本需与本地开发使用的 Flutter 保持一致，避免构建差异；
+      # 若该版本在 GitHub 上取不到，可改成 channel: stable
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.1'
+          channel: stable
+          cache: true
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android licenses
+        run: yes | sdkmanager --licenses > /dev/null || true
+
+      # 项目里关闭了 AGP 自动下载（本地环境需要），CI 上放开以便自动拉取 NDK/编译平台
+      - name: Allow Gradle to fetch missing SDK/NDK
+        run: echo "android.builder.sdkDownload=true" >> android/gradle.properties
+
+      - name: Check tag matches pubspec version
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
+          echo "tag=$TAG, pubspec=$VER"
+          if [ "$TAG" != "$VER" ]; then
+            echo "::warning::tag $TAG 与 pubspec.yaml 版本 $VER 不一致"
+          fi
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      # 按 CPU 架构拆分，单包约 17~20MB；app-release.apk 胖包会到 50MB+
+      - name: Build release APKs
+        run: flutter build apk --release --split-per-abi
+
+      - name: Rename artifacts
+        run: |
+          mkdir -p dist
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            cp "build/app/outputs/flutter-apk/app-$abi-release.apk" \
+               "dist/worklog-${GITHUB_REF_NAME}-$abi.apk"
+          done
+          ls -lh dist
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.ref_name }}
+          generate_release_notes: true
+          files: dist/*.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

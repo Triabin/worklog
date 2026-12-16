@@ -4,7 +4,7 @@ class Category {
   final int companyId;
   final String name;
   final String? imagePath; // 相对 app 文档目录的路径，如 category_images/xxx.jpg
-  final int unitPriceCents; // 单价（分/件）
+  final int unitPriceUnits; // 单价（万分之一元/件，支持 4 位小数）
   final int createdAt;
   final int updatedAt;
   final int? deletedAt;
@@ -14,7 +14,7 @@ class Category {
     required this.companyId,
     required this.name,
     this.imagePath,
-    this.unitPriceCents = 0,
+    this.unitPriceUnits = 0,
     required this.createdAt,
     required this.updatedAt,
     this.deletedAt,
@@ -25,7 +25,7 @@ class Category {
     int? companyId,
     String? name,
     String? imagePath,
-    int? unitPriceCents,
+    int? unitPriceUnits,
     int? createdAt,
     int? updatedAt,
     int? deletedAt,
@@ -35,7 +35,7 @@ class Category {
       companyId: companyId ?? this.companyId,
       name: name ?? this.name,
       imagePath: imagePath ?? this.imagePath,
-      unitPriceCents: unitPriceCents ?? this.unitPriceCents,
+      unitPriceUnits: unitPriceUnits ?? this.unitPriceUnits,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: deletedAt ?? this.deletedAt,
@@ -47,7 +47,8 @@ class Category {
         'company_id': companyId,
         'name': name,
         'image_path': imagePath,
-        'unit_price_cents': unitPriceCents,
+        // 列名为历史遗留，v2 起存放「万分之一元」
+        'unit_price_cents': unitPriceUnits,
         'created_at': createdAt,
         'updated_at': updatedAt,
         'deleted_at': deletedAt,
@@ -58,7 +59,7 @@ class Category {
         companyId: map['company_id'] as int,
         name: map['name'] as String,
         imagePath: map['image_path'] as String?,
-        unitPriceCents: (map['unit_price_cents'] as int?) ?? 0,
+        unitPriceUnits: (map['unit_price_cents'] as int?) ?? 0,
         createdAt: map['created_at'] as int,
         updatedAt: map['updated_at'] as int,
         deletedAt: map['deleted_at'] as int?,

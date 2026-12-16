@@ -36,18 +36,32 @@ class MoneyCard extends StatelessWidget {
               children: [
                 Icon(icon, size: 20, color: scheme.primary),
                 const SizedBox(width: 8),
-                Text(title,
-                    style: TextStyle(
-                        fontSize: 15, color: scheme.onSurfaceVariant)),
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 15,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 8),
-            Text(
-              Money.formatWithSymbol(cents),
-              style: TextStyle(
-                fontSize: 30,
-                fontWeight: FontWeight.bold,
-                color: scheme.primary,
+            // 固定高度 + 金额过长时等比缩小：保持单行，且左右卡片高度一致
+            SizedBox(
+              height: 38,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  Money.formatWithSymbol(cents),
+                  maxLines: 1,
+                  softWrap: false,
+                  style: TextStyle(
+                    fontSize: 30,
+                    fontWeight: FontWeight.bold,
+                    color: scheme.primary,
+                  ),
+                ),
               ),
             ),
           ],
@@ -79,24 +93,34 @@ class WorkEntryTile extends StatelessWidget {
     return ListTile(
       onTap: onTap,
       leading: CircleAvatar(
-        backgroundColor: isPiece ? scheme.primaryContainer : scheme.secondaryContainer,
+        backgroundColor: isPiece
+            ? scheme.primaryContainer
+            : scheme.secondaryContainer,
         child: Icon(
           isPiece ? Icons.inventory_2 : Icons.schedule,
-          color: isPiece ? scheme.onPrimaryContainer : scheme.onSecondaryContainer,
+          color: isPiece
+              ? scheme.onPrimaryContainer
+              : scheme.onSecondaryContainer,
         ),
       ),
-      title: Text(entry.title,
-          style: const TextStyle(fontWeight: FontWeight.w600)),
+      title: Text(
+        entry.title,
+        style: const TextStyle(fontWeight: FontWeight.w600),
+      ),
       subtitle: Text(
         '$companyName · ${AppDate.formatDateCn(AppDate.fromMs(entry.workDate))}\n${entry.subtitle}',
       ),
       isThreeLine: true,
-      trailing: trailing ??
-          Text(Money.formatWithSymbol(entry.amountCents),
-              style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: scheme.primary)),
+      trailing:
+          trailing ??
+          Text(
+            Money.formatWithSymbol(entry.amountCents),
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              color: scheme.primary,
+            ),
+          ),
     );
   }
 }
@@ -122,8 +146,7 @@ class CategoryImage extends StatelessWidget {
         if (!file.existsSync()) return _placeholder(context);
         return ClipRRect(
           borderRadius: BorderRadius.circular(12),
-          child: Image.file(file,
-              width: size, height: size, fit: BoxFit.cover),
+          child: Image.file(file, width: size, height: size, fit: BoxFit.cover),
         );
       },
     );
@@ -138,7 +161,11 @@ class CategoryImage extends StatelessWidget {
         color: scheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Icon(Icons.image, color: scheme.onSurfaceVariant, size: size * 0.5),
+      child: Icon(
+        Icons.image,
+        color: scheme.onSurfaceVariant,
+        size: size * 0.5,
+      ),
     );
   }
 }

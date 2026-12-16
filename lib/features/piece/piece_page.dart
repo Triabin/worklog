@@ -113,7 +113,7 @@ class _CategoryCard extends ConsumerWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                '¥${Money.format(category.unitPriceCents)}/件',
+                '¥${Money.formatUnitPrice(category.unitPriceUnits)}/件',
                 style:
                     TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
               ),
@@ -180,6 +180,7 @@ class _CategoryCard extends ConsumerWidget {
         await ref.read(categoryRepositoryProvider).softDelete(category.id!);
         ref.invalidate(categoriesProvider(category.companyId));
         invalidateDataProviders(ref);
+        triggerAutoSync(ref);
       }
     }
   }
@@ -234,7 +235,7 @@ class _QuantitySheetState extends ConsumerState<_QuantitySheet> {
       categoryId: widget.category.id!,
       categoryNameSnapshot: widget.category.name,
       quantity: qty,
-      unitPriceCents: widget.category.unitPriceCents,
+      unitPriceUnits: widget.category.unitPriceUnits,
       workDate: AppDate.toMs(_date),
       createdAt: now,
       updatedAt: now,
@@ -247,7 +248,8 @@ class _QuantitySheetState extends ConsumerState<_QuantitySheet> {
 
   @override
   Widget build(BuildContext context) {
-    final amount = (widget.category.unitPriceCents * _qty).round();
+    final amount =
+        (widget.category.unitPriceUnits * _qty / Money.unitsPerCent).round();
     return Padding(
       padding: EdgeInsets.only(
         left: 16,
@@ -271,7 +273,7 @@ class _QuantitySheetState extends ConsumerState<_QuantitySheet> {
                         style: const TextStyle(
                             fontSize: 18, fontWeight: FontWeight.w600)),
                     Text(
-                        '单价 ¥${Money.format(widget.category.unitPriceCents)}/件'),
+                        '单价 ¥${Money.formatUnitPrice(widget.category.unitPriceUnits)}/件'),
                   ],
                 ),
               ),

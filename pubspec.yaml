@@ -9,6 +9,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # 中文本地化（日期选择器等系统组件）
+  flutter_localizations:
+    sdk: flutter
   cupertino_icons: ^1.0.8
 
   # 状态管理
@@ -25,11 +28,10 @@ dependencies:
   image_picker: ^1.1.2
   # WebDAV 同步
   webdav_client: ^1.2.2
-  # CSV 导出与分享
+  # CSV 导出
   csv: ^6.0.0
-  share_plus: ^10.1.2
   # 国际化/格式化
-  intl: ^0.19.0
+  intl: ^0.20.3
 
 dev_dependencies:
   flutter_test:

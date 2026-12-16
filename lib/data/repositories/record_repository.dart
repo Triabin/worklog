@@ -92,7 +92,7 @@ class RecordRepository {
     final result = <int, int>{};
     for (final table in const ['piece_records', 'time_records']) {
       final amountExpr = table == 'piece_records'
-          ? 'ROUND(unit_price_cents * quantity)'
+          ? 'ROUND(unit_price_cents * quantity / 100.0)'
           : 'ROUND(hourly_rate_cents * minutes / 60.0)';
       final rows = await db.rawQuery('''
         SELECT company_id, COALESCE(SUM($amountExpr), 0) AS total
@@ -115,7 +115,7 @@ class RecordRepository {
     final range = _monthRange();
     final amountExprTime = 'ROUND(hourly_rate_cents * minutes / 60.0)';
     final pieceRows = await db.rawQuery('''
-      SELECT work_date, ROUND(SUM(unit_price_cents * quantity)) AS amt
+      SELECT work_date, ROUND(SUM(unit_price_cents * quantity / 100.0)) AS amt
       FROM piece_records
       WHERE deleted_at IS NULL AND work_date >= ? AND work_date < ?
         ${companyId != null ? 'AND company_id = ?' : ''}
@@ -310,7 +310,7 @@ class RecordRepository {
       args.add(companyId);
     }
     final rows = await db.rawQuery(
-        'SELECT COALESCE(SUM(ROUND(unit_price_cents * quantity)),0) AS s FROM piece_records WHERE $cond',
+        'SELECT COALESCE(SUM(ROUND(unit_price_cents * quantity / 100.0)),0) AS s FROM piece_records WHERE $cond',
         args);
     return (rows.first['s'] as num?)?.toInt() ?? 0;
   }

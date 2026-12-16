@@ -1,16 +1,12 @@
-import 'dart:io';
-
 import 'package:csv/csv.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../../core/models/company.dart';
 import '../../core/models/work_entry.dart';
 import '../../core/utils/app_date.dart';
+import '../../core/utils/file_saver.dart';
 import '../../core/utils/money.dart';
 import '../../providers/app_providers.dart';
 import '../../providers/data_providers.dart';
@@ -25,15 +21,19 @@ class HistoryPage extends ConsumerStatefulWidget {
 
 class _HistoryPageState extends ConsumerState<HistoryPage> {
   int? _companyId; // null = 全部
-  late DateTime _month; // 当前筛选月份（用 1 号表示）
   WorkEntryType? _type; // null = 全部
+  late DateTime _rangeStart; // 含（当天 00:00）
+  late DateTime _rangeEnd; // 不含
+  late String _rangeLabel; // 如：今日 / 本周 / 本月 / 今年 / 2026年12月
   late Future<List<WorkEntry>> _future;
 
   @override
   void initState() {
     super.initState();
     final now = DateTime.now();
-    _month = DateTime(now.year, now.month);
+    _rangeStart = DateTime(now.year, now.month, 1);
+    _rangeEnd = DateTime(now.year, now.month + 1, 1);
+    _rangeLabel = AppDate.formatMonth(now);
     _future = _query();
   }
 
@@ -43,10 +43,99 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
   Future<List<WorkEntry>> _query() {
     return ref.read(recordRepositoryProvider).history(
           companyId: _companyId,
-          workDateStart: AppDate.toMs(_month),
-          workDateEnd: AppDate.startOfNextMonthMs(_month),
+          workDateStart: _rangeStart.millisecondsSinceEpoch,
+          workDateEnd: _rangeEnd.millisecondsSinceEpoch,
           type: _type,
         );
+  }
+
+  void _applyRange(DateTime start, DateTime end, String label) {
+    setState(() {
+      _rangeStart = start;
+      _rangeEnd = end;
+      _rangeLabel = label;
+      _future = _query();
+    });
+  }
+
+  /// 时间筛选弹窗：今日 / 本周 / 本月 / 今年 快捷选择，或按月份选择
+  Future<void> _pickRange() async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('按时间筛选',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _quickChip(sheetCtx, '今日', 'today'),
+                  _quickChip(sheetCtx, '本周', 'week'),
+                  _quickChip(sheetCtx, '本月', 'month'),
+                  _quickChip(sheetCtx, '今年', 'year'),
+                ],
+              ),
+              const SizedBox(height: 4),
+              const Divider(),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.calendar_month),
+                title: const Text('按月份选择…'),
+                onTap: () => Navigator.pop(sheetCtx, 'pick-month'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    final now = DateTime.now();
+    switch (action) {
+      case 'today':
+        final start = AppDate.dateOnly(now);
+        _applyRange(start, start.add(const Duration(days: 1)), '今日');
+        break;
+      case 'week':
+        // 周一为一周起点
+        final start = AppDate.dateOnly(now)
+            .subtract(Duration(days: now.weekday - 1));
+        _applyRange(start, start.add(const Duration(days: 7)), '本周');
+        break;
+      case 'month':
+        _applyRange(DateTime(now.year, now.month, 1),
+            DateTime(now.year, now.month + 1, 1), AppDate.formatMonth(now));
+        break;
+      case 'year':
+        _applyRange(DateTime(now.year, 1, 1), DateTime(now.year + 1, 1, 1),
+            '${now.year}年');
+        break;
+      case 'pick-month':
+        final picked = await showDatePicker(
+          context: context,
+          initialDate: _rangeStart,
+          firstDate: DateTime(2020),
+          lastDate: DateTime.now().add(const Duration(days: 31)),
+        );
+        if (picked == null) return;
+        final month = DateTime(picked.year, picked.month, 1);
+        _applyRange(month, DateTime(picked.year, picked.month + 1, 1),
+            AppDate.formatMonth(month));
+        break;
+    }
+  }
+
+  Widget _quickChip(BuildContext sheetCtx, String label, String value) {
+    return ActionChip(
+      label: Text(label),
+      onPressed: () => Navigator.pop(sheetCtx, value),
+    );
   }
 
   void _refresh() => setState(() {
@@ -100,19 +189,8 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
                 ),
                 ActionChip(
                   avatar: const Icon(Icons.calendar_month, size: 18),
-                  label: Text(AppDate.formatMonth(_month)),
-                  onPressed: () async {
-                    final picked = await showDatePicker(
-                      context: context,
-                      initialDate: _month,
-                      firstDate: DateTime(2020),
-                      lastDate: DateTime.now().add(const Duration(days: 31)),
-                    );
-                    if (picked != null) {
-                      setState(() => _month = DateTime(picked.year, picked.month));
-                      _refresh();
-                    }
-                  },
+                  label: Text(_rangeLabel),
+                  onPressed: _pickRange,
                 ),
                 SegmentedButton<WorkEntryType?>(
                   segments: const [
@@ -151,7 +229,7 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
                     _SummaryBar(list: list, totalCents: total, days: days),
                     Expanded(
                       child: list.isEmpty
-                          ? const Center(child: Text('这个月还没有记录'))
+                          ? const Center(child: Text('这个时间段还没有记录'))
                           : ListView.builder(
                               itemCount: list.length,
                               itemBuilder: (context, i) {
@@ -209,6 +287,7 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
         await repo.softDeleteTime(e.id);
       }
       invalidateDataProviders(ref);
+      triggerAutoSync(ref);
       _refresh();
     } else if (action == 'edit' && mounted) {
       final saved = await showDialog<bool>(
@@ -235,7 +314,7 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
           companyName,
           e.title,
           r?.quantity ?? '',
-          r == null ? '' : Money.format(r.unitPriceCents),
+          r == null ? '' : Money.formatUnitPrice(r.unitPriceUnits),
           Money.format(e.amountCents),
         ]);
       } else {
@@ -252,13 +331,18 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
       }
     }
     final csv = const ListToCsvConverter().convert(rows);
-    final dir = await getTemporaryDirectory();
-    final file = File(p.join(
-        dir.path,
-        '工时记录_${AppDate.formatMonth(_month).replaceAll('年', '-').replaceAll('月', '')}.csv'));
-    await file.writeAsString('\uFEFF$csv', encoding: const SystemEncoding());
-    await Share.shareXFiles([XFile(file.path)],
-        text: '${AppDate.formatMonth(_month)} 工时记录');
+    // 文件名取当前筛选范围，去掉文件名不允许的字符
+    final safeLabel = _rangeLabel.replaceAll(RegExp(r'[\\/:*?"<>|]'), '');
+    final fileName = '工时记录_$safeLabel.csv';
+    // 弹出系统保存对话框，由用户选择保存到本地哪个位置
+    final saved = await FileSaver.saveText(
+      fileName: fileName,
+      content: '\uFEFF$csv',
+      mimeType: 'text/csv',
+    );
+    if (!mounted || !saved) return; // 用户取消保存时不提示
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('已保存：$fileName')));
   }
 }
 

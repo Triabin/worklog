@@ -14,6 +14,11 @@ class SettingsRepository {
   static const _kWebdavFolder = 'webdav_folder';
   static const _kLastSyncAt = 'last_sync_at';
   static const _kLastSyncError = 'last_sync_error';
+  static const _kOnboarded = 'onboarded';
+
+  /// 是否已完成首次启动引导
+  bool get onboarded => _prefs.getBool(_kOnboarded) ?? false;
+  Future<void> setOnboarded(bool value) => _prefs.setBool(_kOnboarded, value);
 
   // 公司
   int? get currentCompanyId => _prefs.getInt(_kCurrentCompanyId);

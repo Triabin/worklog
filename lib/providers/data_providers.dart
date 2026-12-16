@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/models/category.dart';
 import '../core/models/company.dart';
+import '../core/models/webdav_config.dart';
 import '../core/models/work_entry.dart';
 import '../data/repositories/record_repository.dart';
 import 'app_providers.dart';
@@ -74,6 +75,12 @@ Future<void> triggerAutoSync(WidgetRef ref) async {
   final settings = ref.read(settingsRepositoryProvider);
   if (!settings.isWebdavConfigured) return;
   try {
-    await ref.read(syncRepositoryProvider).sync();
+    final result = await ref.read(syncRepositoryProvider).sync();
+    // 同步过程中从服务器恢复了数据：刷新界面
+    if (result.direction == SyncDirection.restored) {
+      invalidateDataProviders(ref);
+      ref.invalidate(categoriesProvider);
+      ref.invalidate(currentCompanyIdProvider);
+    }
   } catch (_) {}
 }

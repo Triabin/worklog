@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
+import 'data/database/app_database.dart';
 import 'data/repositories/settings_repository.dart';
 import 'providers/app_providers.dart';
 
@@ -16,6 +17,15 @@ void main() async {
   Intl.defaultLocale = 'zh_CN';
   final sp = await SharedPreferences.getInstance();
   final settings = SettingsRepository(sp);
+  // 每次启动都把「默认公司」设为当前公司；未设置默认时沿用上次选择
+  final defaultCompanyId = settings.defaultCompanyId;
+  if (defaultCompanyId != null) {
+    await settings.setCurrentCompanyId(defaultCompanyId);
+  }
+  // 老用户升级：本地已有数据时视为已完成引导，不再弹欢迎页
+  if (!settings.onboarded && await AppDatabase.instance.hasData()) {
+    await settings.setOnboarded(true);
+  }
   runApp(
     ProviderScope(
       overrides: [

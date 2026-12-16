@@ -37,6 +37,7 @@ class AppDatabase {
       path,
       version: AppConstants.dbVersion,
       onCreate: _onCreate,
+      onUpgrade: _onUpgrade,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
@@ -63,7 +64,7 @@ class AppDatabase {
         company_id INTEGER NOT NULL,
         name TEXT NOT NULL,
         image_path TEXT,
-        unit_price_cents INTEGER NOT NULL DEFAULT 0,
+        unit_price_cents INTEGER NOT NULL DEFAULT 0, -- 列名为历史遗留，v2 起存放「万分之一元」
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL,
         deleted_at INTEGER
@@ -76,7 +77,7 @@ class AppDatabase {
         category_id INTEGER NOT NULL,
         category_name_snapshot TEXT NOT NULL,
         quantity REAL NOT NULL,
-        unit_price_cents INTEGER NOT NULL,
+        unit_price_cents INTEGER NOT NULL, -- 列名为历史遗留，v2 起存放「万分之一元」
         work_date INTEGER NOT NULL,
         remark TEXT,
         created_at INTEGER NOT NULL,
@@ -108,6 +109,35 @@ class AppDatabase {
     for (final s in batchStatements) {
       await db.execute(s);
     }
+  }
+
+  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      // v2：计件单价由「分」改为「万分之一元」，原有数据 ×100 保持金额不变。
+      // 列名沿用 unit_price_cents（改列名在低版本 Android 的 SQLite 上不可用）。
+      await db.execute(
+          'UPDATE categories SET unit_price_cents = unit_price_cents * 100;');
+      await db.execute(
+          'UPDATE piece_records SET unit_price_cents = unit_price_cents * 100;');
+    }
+  }
+
+  /// 确保数据库已打开并返回文件路径（WebDAV 备份/恢复前调用）。
+  Future<String> ensureDbPath() async {
+    await database;
+    return _dbPath!;
+  }
+
+  /// 本地是否已有数据（公司 / 品类 / 记录任一），用于避免空库覆盖远端备份。
+  Future<bool> hasData() async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT (SELECT COUNT(*) FROM companies) +
+             (SELECT COUNT(*) FROM categories) +
+             (SELECT COUNT(*) FROM piece_records) +
+             (SELECT COUNT(*) FROM time_records) AS n
+    ''');
+    return ((rows.first['n'] as num?) ?? 0) > 0;
   }
 
   /// 关闭当前数据库连接（恢复远程数据覆盖文件前调用）。

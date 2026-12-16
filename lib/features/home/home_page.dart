@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/models/company.dart';
+import '../../core/models/webdav_config.dart';
 import '../../core/utils/app_date.dart';
 import '../../core/utils/money.dart';
 import '../../providers/app_providers.dart';
@@ -27,7 +28,10 @@ class _HomePageState extends ConsumerState<HomePage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    // 回到前台、切后台或退出应用时都同步一次；本地有数据时即备份到服务器
+    if (state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
       _autoSync();
     }
   }
@@ -42,7 +46,13 @@ class _HomePageState extends ConsumerState<HomePage>
     final settings = ref.read(settingsRepositoryProvider);
     if (!settings.isWebdavConfigured) return;
     try {
-      await ref.read(syncRepositoryProvider).sync();
+      final result = await ref.read(syncRepositoryProvider).sync();
+      // 从服务器恢复了数据：刷新界面，让新数据立即显示
+      if (result.direction == SyncDirection.restored && mounted) {
+        invalidateDataProviders(ref);
+        ref.invalidate(categoriesProvider);
+        ref.invalidate(currentCompanyIdProvider);
+      }
     } catch (_) {
       // 静默失败，错误已记录到 settings
     }
@@ -57,10 +67,8 @@ class _HomePageState extends ConsumerState<HomePage>
     return Scaffold(
       appBar: AppBar(
         title: companiesAsync.when(
-          data: (list) => _CompanySwitcher(
-            companies: list,
-            currentId: currentId,
-          ),
+          data: (list) =>
+              _CompanySwitcher(companies: list, currentId: currentId),
           loading: () => const Text('工时记'),
           error: (_, __) => const Text('工时记'),
         ),
@@ -95,36 +103,46 @@ class _HomePageState extends ConsumerState<HomePage>
                 Row(
                   children: [
                     Expanded(
-                      child: ref.watch(todayTotalProvider).when(
+                      child: ref
+                          .watch(todayTotalProvider)
+                          .when(
                             data: (v) => MoneyCard(
-                                title: '今天挣了',
-                                cents: v,
-                                icon: Icons.today),
+                              title: '今日收入',
+                              cents: v,
+                              icon: Icons.today,
+                            ),
                             loading: () => const MoneyCard(
-                                title: '今天挣了',
-                                cents: 0,
-                                icon: Icons.today),
+                              title: '今日收入',
+                              cents: 0,
+                              icon: Icons.today,
+                            ),
                             error: (_, __) => const MoneyCard(
-                                title: '今天挣了',
-                                cents: 0,
-                                icon: Icons.today),
+                              title: '今日收入',
+                              cents: 0,
+                              icon: Icons.today,
+                            ),
                           ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: ref.watch(monthTotalProvider).when(
+                      child: ref
+                          .watch(monthTotalProvider)
+                          .when(
                             data: (v) => MoneyCard(
-                                title: '本月挣了',
-                                cents: v,
-                                icon: Icons.calendar_month),
+                              title: '本月已赚',
+                              cents: v,
+                              icon: Icons.calendar_month,
+                            ),
                             loading: () => const MoneyCard(
-                                title: '本月挣了',
-                                cents: 0,
-                                icon: Icons.calendar_month),
+                              title: '本月已赚',
+                              cents: 0,
+                              icon: Icons.calendar_month,
+                            ),
                             error: (_, __) => const MoneyCard(
-                                title: '本月挣了',
-                                cents: 0,
-                                icon: Icons.calendar_month),
+                              title: '本月已赚',
+                              cents: 0,
+                              icon: Icons.calendar_month,
+                            ),
                           ),
                     ),
                   ],
@@ -159,9 +177,13 @@ class _HomePageState extends ConsumerState<HomePage>
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('最近记录',
-                        style: TextStyle(
-                            fontSize: 18, fontWeight: FontWeight.w600)),
+                    const Text(
+                      '最近记录',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                     TextButton(
                       onPressed: () => context.push('/history'),
                       child: const Text('全部'),
@@ -169,9 +191,7 @@ class _HomePageState extends ConsumerState<HomePage>
                   ],
                 ),
                 const SizedBox(height: 4),
-                _RecentList(companies: {
-                  for (final c in list) c.id!: c,
-                }),
+                _RecentList(companies: {for (final c in list) c.id!: c}),
               ],
             ),
           );
@@ -248,11 +268,12 @@ class _BigAction extends StatelessWidget {
   final IconData icon;
   final Color color;
   final VoidCallback onTap;
-  const _BigAction(
-      {required this.label,
-      required this.icon,
-      required this.color,
-      required this.onTap});
+  const _BigAction({
+    required this.label,
+    required this.icon,
+    required this.color,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -269,11 +290,14 @@ class _BigAction extends StatelessWidget {
             children: [
               Icon(icon, size: 44, color: Colors.white),
               const SizedBox(height: 8),
-              Text(label,
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold)),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ],
           ),
         ),
@@ -300,13 +324,14 @@ class _TodayByCompany extends ConsumerWidget {
               for (final e in map.entries)
                 ListTile(
                   dense: true,
-                  title: Text(companies
-                          .where((c) => c.id == e.key)
-                          .firstOrNull
-                          ?.name ??
-                      '公司'),
-                  trailing: Text(Money.formatWithSymbol(e.value),
-                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                  title: Text(
+                    companies.where((c) => c.id == e.key).firstOrNull?.name ??
+                        '公司',
+                  ),
+                  trailing: Text(
+                    Money.formatWithSymbol(e.value),
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
                 ),
             ],
           ),
@@ -340,16 +365,15 @@ class _MonthStats extends ConsumerWidget {
   }
 
   Widget _stat(String label, String value) => Column(
-        children: [
-          Text(value,
-              style: const TextStyle(
-                  fontSize: 18, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 2),
-          Text(label,
-              style: TextStyle(
-                  fontSize: 13, color: Colors.grey.shade600)),
-        ],
-      );
+    children: [
+      Text(
+        value,
+        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+      ),
+      const SizedBox(height: 2),
+      Text(label, style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
+    ],
+  );
 }
 
 class _RecentList extends ConsumerWidget {
@@ -399,8 +423,10 @@ class _EmptyCompany extends StatelessWidget {
           children: [
             Icon(Icons.business, size: 80, color: Colors.grey.shade400),
             const SizedBox(height: 16),
-            const Text('还没有公司',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
+            const Text(
+              '还没有公司',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+            ),
             const SizedBox(height: 8),
             const Text('先添加一家公司，才能开始记录工时'),
             const SizedBox(height: 24),

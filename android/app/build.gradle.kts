@@ -45,6 +45,11 @@ kotlin {
     }
 }
 
+dependencies {
+    // FileProvider：把下载的更新 APK 共享给系统安装器
+    implementation("androidx.core:core:1.13.1")
+}
+
 flutter {
     source = "../.."
 }

@@ -117,7 +117,13 @@ class CompaniesPage extends ConsumerWidget {
           if (cur == c.id) {
             await ref.read(currentCompanyIdProvider.notifier).setCurrent(null);
           }
+          // 默认公司被删除时一并清空，避免下次启动指向已删除的公司
+          final settings = ref.read(settingsRepositoryProvider);
+          if (settings.defaultCompanyId == c.id) {
+            await settings.setDefaultCompanyId(null);
+          }
           invalidateDataProviders(ref);
+          triggerAutoSync(ref);
         }
         break;
     }
