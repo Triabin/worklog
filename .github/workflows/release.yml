@@ -5,6 +5,8 @@ on:
   push:
     tags:
       - 'v*'
+  # 允许在 GitHub 网页端手动点击按钮触发，方便随时测试构建
+  workflow_dispatch:
 
 permissions:
   contents: write # 创建 Release 需要写权限
