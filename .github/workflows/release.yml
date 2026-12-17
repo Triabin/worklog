@@ -82,3 +82,23 @@ jobs:
           files: dist/*.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # ===== 同步 Release 到 Gitee =====
+      # 前置条件：在 GitHub 仓库 Settings → Secrets and variables → Actions 里添加：
+      #   GITEE_TOKEN  = Gitee 私人令牌（需勾 projects 权限，能写仓库/发行版/附件）
+      # 并把下面 gitee-owner / gitee-repo 改成你自己的 Gitee 用户名和仓库名。
+      # 没配 GITEE_TOKEN 时会自动跳过，不影响 GitHub Release 发布。
+      - name: Sync Release to Gitee
+        if: ${{ secrets.GITEE_TOKEN != '' }}
+        uses: YuZhiYuanOrg/release-sync@v1
+        with:
+          platforms: 'gitee'
+          tag: ${{ github.ref_name }}
+          release-name: ${{ github.ref_name }}
+          # Gitee 仓库用 master 还是 main，按你实际默认分支填写
+          gitee-target-commitish: 'master'
+          gitee-owner: 'Triabin'
+          gitee-repo: 'worklog'
+          gitee-token: ${{ secrets.GITEE_TOKEN }}
+          asset-files: |
+            dist/*.apk
