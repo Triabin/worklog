@@ -93,21 +93,100 @@ jobs:
       # ===== 同步 Release 到 Gitee =====
       # 前置条件：在 GitHub 仓库 Settings → Secrets and variables → Actions 里添加：
       #   GITEE_TOKEN  = Gitee 私人令牌（需勾 projects 权限，能写仓库/发行版/附件）
-      # 并把下面 gitee-owner / gitee-repo 改成你自己的 Gitee 用户名和仓库名。
+      # 并把下面 GITEE_OWNER / GITEE_REPO 改成你自己的 Gitee 用户名和仓库名。
       # 没配 GITEE_TOKEN 时会自动跳过，不影响 GitHub Release 发布。
+      #
+      # 这里没有用 YuZhiYuanOrg/release-sync：它内部的 HTTP 超时写死 300s，
+      # 而 GitHub Runner 上传到 Gitee 的跨境带宽常常只有几十 KB/s，
+      # 20MB 的 APK 五分钟传不完，必然报 timeout of 300000ms exceeded。
+      # 直接用 Gitee OpenAPI + curl：单个包放宽到 30 分钟、失败自动重试，
+      # 重跑时已传好的附件按文件名跳过（Gitee 的附件上传不支持断点续传）。
       - name: Sync Release to Gitee
-        if: env.GITEE_TOKEN != ''
-        uses: YuZhiYuanOrg/release-sync@v1
-        with:
-          platforms: 'gitee'
-          tag: ${{ github.ref_name }}
-          release-name: ${{ github.ref_name }}
-          gitee-target-commitish: 'main'
-          gitee-owner: 'Triabin'
-          gitee-repo: 'worklog'
-          gitee-token: ${{ secrets.GITEE_TOKEN }}
-          asset-files: |
-            dist/*.apk
+        if: startsWith(github.ref, 'refs/tags/v') && env.GITEE_TOKEN != ''
+        shell: bash
+        env:
+          GITEE_OWNER: Triabin
+          GITEE_REPO: worklog
+        run: |
+          set -uo pipefail
+          TAG="$GITHUB_REF_NAME"
+          API="https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPO}"
+          AUTH="access_token=${GITEE_TOKEN}"
+          TMP="$(mktemp -d)"
+
+          # 1) 先让 Gitee 镜像把本次 tag 拉过去（镜像仓库只能从 GitHub 单向拉取）
+          echo "触发 Gitee 镜像同步..."
+          curl -sS -X POST "${API}/mirror/pull?${AUTH}" \
+            -H 'Content-Type: application/json' -d '{}' > /dev/null \
+            || echo "::warning::触发镜像同步失败，继续后续步骤"
+
+          echo "等待 Gitee 上出现 tag ${TAG}..."
+          TAG_OK=0
+          for i in $(seq 1 18); do
+            if [ -n "$(git ls-remote "https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git" "refs/tags/${TAG}" 2>/dev/null)" ]; then
+              TAG_OK=1
+              break
+            fi
+            echo "  第 ${i} 次检查：tag 还没同步过来，10 秒后重试"
+            sleep 10
+          done
+          [ "$TAG_OK" = 1 ] || echo "::warning::Gitee 仓库仍没有 tag ${TAG}，Release 可能创建失败（可去 Gitee 页面手动点「强制同步」后重跑）"
+
+          # 2) 取或建 Release：已存在就复用，重复执行不会重复创建
+          CODE=$(curl -sS -o "${TMP}/release.json" -w '%{http_code}' \
+            "${API}/releases/tags/${TAG}?${AUTH}") || CODE=000
+          if [ "$CODE" = "200" ]; then
+            RELEASE_ID=$(jq -r '.id' "${TMP}/release.json")
+            echo "复用已有 Release ${RELEASE_ID}"
+          else
+            echo "Gitee 上还没有 ${TAG} 的 Release（HTTP ${CODE}），创建中..."
+            BODY="自动同步自 GitHub Release ${TAG}。变更说明见 https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+            CODE=$(curl -sS -o "${TMP}/create.json" -w '%{http_code}' -X POST \
+              "${API}/releases?${AUTH}" -H 'Content-Type: application/json' \
+              --data "$(jq -n --arg tag "$TAG" --arg body "$BODY" \
+                '{tag_name:$tag, name:$tag, body:$body, target_commitish:"main"}')") || CODE=000
+            if [ "$CODE" != "201" ] && [ "$CODE" != "200" ]; then
+              echo "::error::创建 Gitee Release 失败（HTTP ${CODE}）：$(head -c 500 "${TMP}/create.json")"
+              exit 1
+            fi
+            RELEASE_ID=$(jq -r '.id' "${TMP}/create.json")
+            echo "已创建 Release ${RELEASE_ID}"
+          fi
+
+          # 3) 逐个上传 APK：跨境带宽有限，单包 30 分钟超时 + 3 次重试
+          curl -sS -o "${TMP}/assets.json" "${API}/releases/${RELEASE_ID}/attach_files?${AUTH}" || true
+          for f in dist/*.apk; do
+            NAME="$(basename "$f")"
+            if jq -e --arg n "$NAME" 'any(.[]; .name == $n)' "${TMP}/assets.json" > /dev/null 2>&1; then
+              echo "跳过已存在的附件 ${NAME}"
+              continue
+            fi
+            echo "开始上传 ${NAME}（$(stat -c%s "$f") 字节）..."
+            START=$(date +%s)
+            CODE=$(curl -sS -o "${TMP}/up.json" -w '%{http_code}' -X POST \
+              "${API}/releases/${RELEASE_ID}/attach_files?${AUTH}" \
+              -F "file=@${f}" \
+              --connect-timeout 30 --max-time 1800 \
+              --retry 3 --retry-delay 15 --retry-all-errors) || CODE=000
+            echo "上传 ${NAME} 结束：HTTP ${CODE}，耗时 $(( $(date +%s) - START )) 秒"
+            if [ "$CODE" != "201" ] && [ "$CODE" != "200" ]; then
+              echo "  失败响应：$(head -c 500 "${TMP}/up.json")"
+            fi
+          done
+
+          # 4) 兜底校验：三个包都挂上去了才算同步完成
+          curl -sS -o "${TMP}/assets.json" "${API}/releases/${RELEASE_ID}/attach_files?${AUTH}" || true
+          MISSING=""
+          for f in dist/*.apk; do
+            NAME="$(basename "$f")"
+            jq -e --arg n "$NAME" 'any(.[]; .name == $n)' "${TMP}/assets.json" > /dev/null 2>&1 \
+              || MISSING="${MISSING} ${NAME}"
+          done
+          if [ -n "$MISSING" ]; then
+            echo "::error::Gitee Release 缺少附件:${MISSING}（重跑本工作流可续传，已传好的会自动跳过）"
+            exit 1
+          fi
+          echo "Gitee Release ${TAG} 全部附件同步完成"
 
       # ===== 产物就绪后，自动更新版本清单 update.json =====
       # 必须放在 Release 创建之后，保证清单里的 apkUrl 指向的附件已经可以下载
@@ -167,36 +246,3 @@ jobs:
           fi
           git commit -m "chore: 发布 ${TAG}，更新版本清单"
           git push origin main
-
-      # Gitee 仓库是 GitHub 的镜像：上一步已经把 update.json 提交到 GitHub main，
-      # 这里只需触发 Gitee 立即「从远端拉取」，代码（含 update.json）由 Gitee 同步过去，
-      # 不需要再单独调 API 写文件。
-      - name: Trigger Gitee mirror sync
-        if: startsWith(github.ref, 'refs/tags/v') && env.GITEE_TOKEN != ''
-        # 镜像同步失败不让整个发布红掉：GitHub 侧清单已经就绪，
-        # 给个告警提示去 Gitee 页面手动点「强制同步」即可
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          OWNER='Triabin'
-          REPO='worklog'
-          RAW="https://gitee.com/triabin/worklog/raw/main/update.json"
-          EXPECTED=$(jq -r '.versionCode' update.json)
-
-          echo "触发 Gitee 镜像同步（从 GitHub 拉取）..."
-          curl -fsS -X POST \
-            "https://gitee.com/api/v5/repos/${OWNER}/${REPO}/mirror/pull?access_token=${GITEE_TOKEN}" \
-            -H 'Content-Type: application/json' -d '{}' > /dev/null
-          echo "已触发同步，等待 Gitee 仓库更新..."
-
-          # 轮询 Gitee 的 raw 清单，确认真拿到新版本；加时间戳绕过 CDN 缓存
-          for i in $(seq 1 6); do
-            CODE=$(curl -fsS "${RAW}?t=${GITHUB_RUN_ID}${i}" | jq -r '.versionCode' || echo '')
-            if [ "$CODE" = "$EXPECTED" ]; then
-              echo "Gitee 清单已同步（versionCode=${CODE}）"
-              exit 0
-            fi
-            echo "第 ${i} 次检查：Gitee 清单 versionCode=${CODE:-未知}，10 秒后重试"
-            sleep 10
-          done
-          echo "::warning::Gitee 清单暂未同步到 versionCode=${EXPECTED}，请稍后到 Gitee 仓库手动点「强制同步」"
