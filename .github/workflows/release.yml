@@ -14,6 +14,10 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    # secrets 上下文不能直接用在 step 级 if 表达式中，
+    # 先提升到 job 级 env，下面再用 env.GITEE_TOKEN 判断是否配置了令牌
+    env:
+      GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -89,14 +93,13 @@ jobs:
       # 并把下面 gitee-owner / gitee-repo 改成你自己的 Gitee 用户名和仓库名。
       # 没配 GITEE_TOKEN 时会自动跳过，不影响 GitHub Release 发布。
       - name: Sync Release to Gitee
-        if: ${{ secrets.GITEE_TOKEN != '' }}
+        if: env.GITEE_TOKEN != ''
         uses: YuZhiYuanOrg/release-sync@v1
         with:
           platforms: 'gitee'
           tag: ${{ github.ref_name }}
           release-name: ${{ github.ref_name }}
-          # Gitee 仓库用 master 还是 main，按你实际默认分支填写
-          gitee-target-commitish: 'master'
+          gitee-target-commitish: 'main'
           gitee-owner: 'Triabin'
           gitee-repo: 'worklog'
           gitee-token: ${{ secrets.GITEE_TOKEN }}
