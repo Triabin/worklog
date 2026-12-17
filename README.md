@@ -163,7 +163,8 @@
   "versionCode": 2,
   "versionName": "0.2.0",
   "changelog": "1. 新增 xxx\n2. 修复 xxx",
-  "apkUrl": "https://github.com/<用户名>/<仓库>/releases/download/v0.2.0/worklog-v0.2.0-arm64-v8a.apk",
+  "apkUrl": "https://gitee.com/<用户名>/<仓库>/releases/download/v0.2.0/worklog-v0.2.0-arm64-v8a.apk",
+  "apkUrlBackup": "https://github.com/<用户名>/<仓库>/releases/download/v0.2.0/worklog-v0.2.0-arm64-v8a.apk",
   "force": false,
   "minVersionCode": 1
 }
@@ -171,15 +172,22 @@
 
 * `versionCode` 必须等于发布 APK 的 versionCode（即 `pubspec.yaml` 里 `version: x.y.z+N` 的 `N`），客户端用它判断是否有新版本。
 * `apkUrl` 必须是 **http(s) 直链**（Release 附件/对象存储）；蓝奏云分享页不是直链，不能用于应用内下载。
+* `apkUrlBackup` 可选，备用下载直链。主地址下载失败（HTTP 错误、超时、断流）时客户端会自动改用备用地址重试，两者都不通才提示更新失败。自动发布时 Gitee 为主、GitHub 为备用，没配 `GITEE_TOKEN` 时该字段留空。
 * `force: true` 或当前版本低于 `minVersionCode` 时，更新弹窗不可关闭。
-* 客户端读取的清单地址在 [lib/core/constants.dart](lib/core/constants.dart) 的 `updateManifestUrls` 配置，可填多个按顺序兜底（如 Gitee 主、GitHub 备）。**目前该列表为空，需要在发版前填入。**
+* 客户端读取的清单地址在 [lib/core/constants.dart](lib/core/constants.dart) 的 `updateManifestUrls` 配置，按顺序兜底（Gitee 主、GitHub 备）。**注意：只有前一个地址请求失败才会回退到下一个，所以 Gitee 上的清单必须同步更新。**
 
 ### 发布流程
 
-1. 修改 `pubspec.yaml` 版本号（如 `0.2.0+2`）并提交。
+1. 修改 `pubspec.yaml` 版本号（如 `0.2.0+2`，`+` 后的构建号必须递增）并提交、推送到 main。
 2. 打 tag 并推送：`git tag v0.2.0 && git push origin v0.2.0`。
-3. GitHub Actions（[.github/workflows/release.yml](.github/workflows/release.yml)）会自动构建分架构 APK 并创建 Release，附件名为 `worklog-v0.2.0-arm64-v8a.apk` 等。
-4. 把 `update.json` 的 `versionCode` / `versionName` / `changelog` / `apkUrl` 更新为本次发布的内容，并上传到清单地址。
+3. GitHub Actions（[.github/workflows/release.yml](.github/workflows/release.yml)）会自动构建分架构 APK、创建 Release（附件名 `worklog-v0.2.0-arm64-v8a.apk` 等），并在产物就绪后自动完成下面两步：
+   * 用 `pubspec.yaml` 的版本号生成本次 `update.json`（`versionCode` / `versionName` / `apkUrl`），`changelog` 取上一个 tag 到本次 tag 之间的提交标题，`force` / `minVersionCode` 沿用原清单，然后提交回 main；
+   * 配了 `GITEE_TOKEN` 时，把 Release 附件同步到 Gitee，并触发 Gitee 仓库的镜像拉取（Gitee 仓库是 GitHub 的镜像），让代码和 `update.json` 一并同步过去，最后轮询 Gitee 的 raw 清单确认真拿到新版本。
+4. 发布完成后自行验证：浏览器打开 `update.json` 的 raw 地址（加 `?t=时间戳` 绕过缓存）确认已是新版本，并打开 `apkUrl` 确认能下载。
+
+> `update.json` 绝不能和代码一起提前推送：它所在位置就是线上清单，提前生效会让用户在产物出现前看到 404 的更新。`workflow_dispatch` 手动触发不带 tag，不会更新清单。
+>
+> Gitee 仓库需先在「仓库镜像管理」里配置为从 GitHub 同步，最后一步的镜像拉取才能生效；拉取失败只会产生一条告警，不影响 GitHub 侧的发布，手动去 Gitee 点「强制同步」即可补救。
 
 ## 注意事项
 

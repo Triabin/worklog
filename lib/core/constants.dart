@@ -3,7 +3,6 @@ class AppConstants {
   AppConstants._();
 
   static const appName = '工时记';
-  static const appVersion = '1.0.0';
   static const dbFileName = 'worklog.db';
   static const remoteDbFileName = 'worklog.db';
   static const defaultRemoteFolder = 'worklog';

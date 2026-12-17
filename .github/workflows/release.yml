@@ -19,8 +19,11 @@ jobs:
     env:
       GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
     steps:
+      # fetch-depth: 0 拉全量历史与 tag，后面生成 update.json 的变更说明需要
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK
         uses: actions/setup-java@v4
@@ -105,3 +108,95 @@ jobs:
           gitee-token: ${{ secrets.GITEE_TOKEN }}
           asset-files: |
             dist/*.apk
+
+      # ===== 产物就绪后，自动更新版本清单 update.json =====
+      # 必须放在 Release 创建之后，保证清单里的 apkUrl 指向的附件已经可以下载
+      - name: Update update.json on main
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+
+          # pubspec.yaml 的 version: 1.0.1+2 → versionName=1.0.1 / versionCode=2
+          VERSION_LINE=$(grep '^version:' pubspec.yaml | awk '{print $2}')
+          VERSION_NAME="${VERSION_LINE%%+*}"
+          VERSION_CODE="${VERSION_LINE##*+}"
+          if [ "$VERSION_CODE" = "$VERSION_LINE" ]; then
+            echo "::error::pubspec.yaml 的 version 缺少 +构建号（如 1.0.1+2），无法生成 versionCode"
+            exit 1
+          fi
+
+          # 变更说明：上一个 tag 到本次 tag 之间的提交标题
+          PREV_TAG=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
+          if [ -n "$PREV_TAG" ]; then
+            CHANGELOG=$(git log --no-merges --pretty='- %s' "${PREV_TAG}..${TAG}" || true)
+          else
+            CHANGELOG=$(git log --no-merges --pretty='- %s' "${TAG}" || true)
+          fi
+          if [ -z "$CHANGELOG" ]; then
+            CHANGELOG="- 发布 ${TAG}"
+          fi
+
+          # 下载直链：Gitee（国内可直连）作主地址，GitHub 作备用地址；没配 GITEE_TOKEN 时只用 GitHub
+          GITEE_APK_URL="https://gitee.com/Triabin/worklog/releases/download/${TAG}/worklog-${TAG}-arm64-v8a.apk"
+          GITHUB_APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/worklog-${TAG}-arm64-v8a.apk"
+          if [ -n "${GITEE_TOKEN:-}" ]; then
+            APK_URL="$GITEE_APK_URL"
+            APK_URL_BACKUP="$GITHUB_APK_URL"
+          else
+            APK_URL="$GITHUB_APK_URL"
+            APK_URL_BACKUP=""
+          fi
+
+          # tag 构建时 HEAD 游离在 tag 上，先切回 main 再改文件
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B main origin/main
+
+          # 只覆盖本次发布相关字段，force / minVersionCode 沿用原清单
+          jq --argjson code "$VERSION_CODE" --arg name "$VERSION_NAME" \
+             --arg log "$CHANGELOG" --arg url "$APK_URL" --arg backup "$APK_URL_BACKUP" \
+             '.versionCode = $code | .versionName = $name | .changelog = $log | .apkUrl = $url | .apkUrlBackup = $backup' \
+             update.json > update.json.tmp
+          mv update.json.tmp update.json
+
+          git add update.json
+          if git diff --cached --quiet; then
+            echo "update.json 无变化，跳过提交"
+            exit 0
+          fi
+          git commit -m "chore: 发布 ${TAG}，更新版本清单"
+          git push origin main
+
+      # Gitee 仓库是 GitHub 的镜像：上一步已经把 update.json 提交到 GitHub main，
+      # 这里只需触发 Gitee 立即「从远端拉取」，代码（含 update.json）由 Gitee 同步过去，
+      # 不需要再单独调 API 写文件。
+      - name: Trigger Gitee mirror sync
+        if: startsWith(github.ref, 'refs/tags/v') && env.GITEE_TOKEN != ''
+        # 镜像同步失败不让整个发布红掉：GitHub 侧清单已经就绪，
+        # 给个告警提示去 Gitee 页面手动点「强制同步」即可
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          OWNER='Triabin'
+          REPO='worklog'
+          RAW="https://gitee.com/triabin/worklog/raw/main/update.json"
+          EXPECTED=$(jq -r '.versionCode' update.json)
+
+          echo "触发 Gitee 镜像同步（从 GitHub 拉取）..."
+          curl -fsS -X POST \
+            "https://gitee.com/api/v5/repos/${OWNER}/${REPO}/mirror/pull?access_token=${GITEE_TOKEN}" \
+            -H 'Content-Type: application/json' -d '{}' > /dev/null
+          echo "已触发同步，等待 Gitee 仓库更新..."
+
+          # 轮询 Gitee 的 raw 清单，确认真拿到新版本；加时间戳绕过 CDN 缓存
+          for i in $(seq 1 6); do
+            CODE=$(curl -fsS "${RAW}?t=${GITHUB_RUN_ID}${i}" | jq -r '.versionCode' || echo '')
+            if [ "$CODE" = "$EXPECTED" ]; then
+              echo "Gitee 清单已同步（versionCode=${CODE}）"
+              exit 0
+            fi
+            echo "第 ${i} 次检查：Gitee 清单 versionCode=${CODE:-未知}，10 秒后重试"
+            sleep 10
+          done
+          echo "::warning::Gitee 清单暂未同步到 versionCode=${EXPECTED}，请稍后到 Gitee 仓库手动点「强制同步」"

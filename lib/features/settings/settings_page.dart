@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as p;
@@ -24,6 +24,21 @@ class SettingsPage extends ConsumerStatefulWidget {
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _syncing = false;
   bool _checkingUpdate = false;
+
+  /// 已安装 APK 的版本名（读系统包信息，与 pubspec 的 version 自动保持一致）
+  String _versionName = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadVersion();
+  }
+
+  Future<void> _loadVersion() async {
+    final version = await AppInfo.version();
+    if (!mounted) return;
+    setState(() => _versionName = version.versionName);
+  }
 
   Future<void> _backupNow() async {
     setState(() => _syncing = true);
@@ -171,19 +186,33 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
   }
 
-  /// 下载 APK 到缓存目录（cacheDir/update/），返回文件路径
+  /// 依次尝试主地址与备用地址，下载 APK 到缓存目录（cacheDir/update/），返回文件路径
   Future<String> _download(
       AppUpdateInfo info, ValueNotifier<double> progress) async {
+    Object? lastError;
+    for (final url in info.apkUrls) {
+      try {
+        return await _downloadFrom(url, info.versionName, progress);
+      } catch (e) {
+        lastError = e;
+        progress.value = 0;
+      }
+    }
+    throw Exception('下载失败：$lastError');
+  }
+
+  Future<String> _downloadFrom(
+      String url, String versionName, ValueNotifier<double> progress) async {
     final tmp = await getTemporaryDirectory();
     final dir = Directory(p.join(tmp.path, 'update'));
     await dir.create(recursive: true);
-    final file = File(p.join(dir.path, 'worklog-${info.versionName}.apk'));
+    final file = File(p.join(dir.path, 'worklog-$versionName.apk'));
     if (await file.exists()) await file.delete();
 
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15);
     try {
-      final request = await client.getUrl(Uri.parse(info.apkUrl));
+      final request = await client.getUrl(Uri.parse(url));
       final response = await request.close();
       if (response.statusCode != 200) {
         throw Exception('下载失败（HTTP ${response.statusCode}）');
@@ -341,7 +370,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ListTile(
                   leading: const Icon(Icons.info_outline),
                   title: const Text('版本'),
-                  trailing: Text(AppConstants.appVersion),
+                  trailing: Text(_versionName.isEmpty ? '-' : _versionName),
                 ),
                 ListTile(
                   leading: const Icon(Icons.update),

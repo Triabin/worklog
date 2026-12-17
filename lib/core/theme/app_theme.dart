@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 主题配置：跟随系统 / 亮色 / 暗色，统一使用大字号、圆润风格，
 /// 方便不识字或眼神不好的用户使用。

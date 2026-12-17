@@ -1,7 +1,7 @@
 name: worklog
 description: "一个简单易用的工时记录APP"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.14.0
@@ -9,15 +9,14 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  # 中文本地化（日期选择器等系统组件）
-  flutter_localizations:
-    sdk: flutter
+  # Material 组件与中文本地化（日期选择器等系统组件）
+  material_ui: ^1.14.0
   cupertino_icons: ^1.0.8
 
   # 状态管理
   flutter_riverpod: ^2.6.1
   # 路由
-  go_router: ^14.8.1
+  go_router: ^18.2.1
   # 本地数据库
   sqflite: ^2.4.1
   path: ^1.9.1
