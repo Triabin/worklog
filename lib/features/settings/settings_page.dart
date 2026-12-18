@@ -99,14 +99,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       final version = await AppInfo.version();
       final info = await ref
           .read(updateRepositoryProvider)
-          .check(currentVersionCode: version.versionCode);
+          .check(currentVersionCode: version.buildNumber);
       if (!mounted) return;
       if (info == null) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('当前已是最新版本')));
         return;
       }
-      await _showUpdateDialog(info, version.versionCode);
+      await _showUpdateDialog(info, version.buildNumber);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(

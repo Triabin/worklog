@@ -14,8 +14,8 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
-    # secrets 上下文不能直接用在 step 级 if 表达式中，
-    # 先提升到 job 级 env，下面再用 env.GITEE_TOKEN 判断是否配置了令牌
+    # GITEE_TOKEN 现在只用于判断 update.json 的下载主地址：配了就写 Gitee 主链 + GitHub 备用链
+    # （Gitee 侧的 Release 和 APK 改为发布后手动上传），没配就只写 GitHub 直链。
     env:
       GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
     steps:
@@ -68,9 +68,63 @@ jobs:
       - name: Get dependencies
         run: flutter pub get
 
+      - name: Configure release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          MISSING=""
+          for v in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            [ -n "${!v:-}" ] || MISSING="${MISSING} ${v}"
+          done
+          if [ -n "${MISSING}" ]; then
+            echo "::error::缺少签名相关的 Secrets:${MISSING}，请在仓库 Settings → Secrets and variables → Actions 中配置"
+            exit 1
+          fi
+          # 还原 keystore 到 android/app/ 下，与下面 storeFile=release.jks 对应；
+          # 先去掉换行和可能的 PEM 头尾，避免复制时把 -----BEGIN----- 也存进 Secret
+          echo "${KEYSTORE_BASE64}" \
+            | sed -e 's/-----BEGIN[^-]*-----//' -e 's/-----END[^-]*-----//' \
+            | tr -d '\r\n ' | base64 -d > android/app/release.jks
+          if [ ! -s android/app/release.jks ]; then
+            echo "::error::keystore 还原失败，请检查 KEYSTORE_BASE64 是否为 keystore 文件的 base64 内容"
+            exit 1
+          fi
+          cat > android/key.properties <<EOF
+          storePassword=${KEYSTORE_PASSWORD}
+          keyPassword=${KEY_PASSWORD}
+          keyAlias=${KEY_ALIAS}
+          storeFile=release.jks
+          EOF
+          echo "签名配置已生成：$(wc -c < android/app/release.jks) 字节 keystore，alias=${KEY_ALIAS}"
+
       # 按 CPU 架构拆分，单包约 17~20MB；app-release.apk 胖包会到 50MB+
       - name: Build release APKs
         run: flutter build apk --release --split-per-abi
+
+      # 分架构包的 versionCode 会被 Flutter 叠加 ABI 偏移，客户端按 versionCode % 1000
+      # 还原成 pubspec 的构建号再和 update.json 比较；这里提前校验偏移没变，
+      # 避免 Flutter/AGP 升级后偏移规则变化导致更新检测静默失效
+      - name: Verify split APK version codes
+        run: |
+          BUILD_NO=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f2)
+          AAPT=$(find "${ANDROID_HOME}/build-tools" -name aapt2 -type f | sort -V | tail -1)
+          FAIL=0
+          for pair in armeabi-v7a:1000 arm64-v8a:2000 x86_64:4000; do
+            ABI="${pair%%:*}"
+            OFFSET="${pair##*:}"
+            APK="build/app/outputs/flutter-apk/app-${ABI}-release.apk"
+            ACTUAL=$("${AAPT}" dump badging "${APK}" | sed -n "s/^package:.*versionCode='\([0-9]*\)'.*/\1/p")
+            EXPECT=$((OFFSET + BUILD_NO))
+            echo "${ABI}: versionCode=${ACTUAL}（期望 ${EXPECT}）"
+            [ "${ACTUAL}" = "${EXPECT}" ] || FAIL=1
+          done
+          if [ "${FAIL}" = 1 ]; then
+            echo "::error::分架构 APK 的 versionCode 与「构建号 + ABI 偏移」不符，客户端 % 1000 的比较逻辑会失效"
+            exit 1
+          fi
 
       - name: Rename artifacts
         run: |
@@ -90,106 +144,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # ===== 同步 Release 到 Gitee =====
-      # 前置条件：在 GitHub 仓库 Settings → Secrets and variables → Actions 里添加：
-      #   GITEE_TOKEN  = Gitee 私人令牌（需勾 projects 权限，能写仓库/发行版/附件）
-      # 并把下面 GITEE_OWNER / GITEE_REPO 改成你自己的 Gitee 用户名和仓库名。
-      # 没配 GITEE_TOKEN 时会自动跳过，不影响 GitHub Release 发布。
-      #
-      # 这里没有用 YuZhiYuanOrg/release-sync：它内部的 HTTP 超时写死 300s，
-      # 而 GitHub Runner 上传到 Gitee 的跨境带宽常常只有几十 KB/s，
-      # 20MB 的 APK 五分钟传不完，必然报 timeout of 300000ms exceeded。
-      # 直接用 Gitee OpenAPI + curl：单个包放宽到 30 分钟、失败自动重试，
-      # 重跑时已传好的附件按文件名跳过（Gitee 的附件上传不支持断点续传）。
-      - name: Sync Release to Gitee
-        if: startsWith(github.ref, 'refs/tags/v') && env.GITEE_TOKEN != ''
-        shell: bash
-        env:
-          GITEE_OWNER: Triabin
-          GITEE_REPO: worklog
-        run: |
-          set -uo pipefail
-          TAG="$GITHUB_REF_NAME"
-          API="https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPO}"
-          AUTH="access_token=${GITEE_TOKEN}"
-          TMP="$(mktemp -d)"
-
-          # 1) 先让 Gitee 镜像把本次 tag 拉过去（镜像仓库只能从 GitHub 单向拉取）
-          echo "触发 Gitee 镜像同步..."
-          curl -sS -X POST "${API}/mirror/pull?${AUTH}" \
-            -H 'Content-Type: application/json' -d '{}' > /dev/null \
-            || echo "::warning::触发镜像同步失败，继续后续步骤"
-
-          echo "等待 Gitee 上出现 tag ${TAG}..."
-          TAG_OK=0
-          for i in $(seq 1 18); do
-            if [ -n "$(git ls-remote "https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git" "refs/tags/${TAG}" 2>/dev/null)" ]; then
-              TAG_OK=1
-              break
-            fi
-            echo "  第 ${i} 次检查：tag 还没同步过来，10 秒后重试"
-            sleep 10
-          done
-          [ "$TAG_OK" = 1 ] || echo "::warning::Gitee 仓库仍没有 tag ${TAG}，Release 可能创建失败（可去 Gitee 页面手动点「强制同步」后重跑）"
-
-          # 2) 取或建 Release：已存在就复用，重复执行不会重复创建
-          CODE=$(curl -sS -o "${TMP}/release.json" -w '%{http_code}' \
-            "${API}/releases/tags/${TAG}?${AUTH}") || CODE=000
-          if [ "$CODE" = "200" ]; then
-            RELEASE_ID=$(jq -r '.id' "${TMP}/release.json")
-            echo "复用已有 Release ${RELEASE_ID}"
-          else
-            echo "Gitee 上还没有 ${TAG} 的 Release（HTTP ${CODE}），创建中..."
-            BODY="自动同步自 GitHub Release ${TAG}。变更说明见 https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
-            CODE=$(curl -sS -o "${TMP}/create.json" -w '%{http_code}' -X POST \
-              "${API}/releases?${AUTH}" -H 'Content-Type: application/json' \
-              --data "$(jq -n --arg tag "$TAG" --arg body "$BODY" \
-                '{tag_name:$tag, name:$tag, body:$body, target_commitish:"main"}')") || CODE=000
-            if [ "$CODE" != "201" ] && [ "$CODE" != "200" ]; then
-              echo "::error::创建 Gitee Release 失败（HTTP ${CODE}）：$(head -c 500 "${TMP}/create.json")"
-              exit 1
-            fi
-            RELEASE_ID=$(jq -r '.id' "${TMP}/create.json")
-            echo "已创建 Release ${RELEASE_ID}"
-          fi
-
-          # 3) 逐个上传 APK：跨境带宽有限，单包 30 分钟超时 + 3 次重试
-          curl -sS -o "${TMP}/assets.json" "${API}/releases/${RELEASE_ID}/attach_files?${AUTH}" || true
-          for f in dist/*.apk; do
-            NAME="$(basename "$f")"
-            if jq -e --arg n "$NAME" 'any(.[]; .name == $n)' "${TMP}/assets.json" > /dev/null 2>&1; then
-              echo "跳过已存在的附件 ${NAME}"
-              continue
-            fi
-            echo "开始上传 ${NAME}（$(stat -c%s "$f") 字节）..."
-            START=$(date +%s)
-            CODE=$(curl -sS -o "${TMP}/up.json" -w '%{http_code}' -X POST \
-              "${API}/releases/${RELEASE_ID}/attach_files?${AUTH}" \
-              -F "file=@${f}" \
-              --connect-timeout 30 --max-time 1800 \
-              --retry 3 --retry-delay 15 --retry-all-errors) || CODE=000
-            echo "上传 ${NAME} 结束：HTTP ${CODE}，耗时 $(( $(date +%s) - START )) 秒"
-            if [ "$CODE" != "201" ] && [ "$CODE" != "200" ]; then
-              echo "  失败响应：$(head -c 500 "${TMP}/up.json")"
-            fi
-          done
-
-          # 4) 兜底校验：三个包都挂上去了才算同步完成
-          curl -sS -o "${TMP}/assets.json" "${API}/releases/${RELEASE_ID}/attach_files?${AUTH}" || true
-          MISSING=""
-          for f in dist/*.apk; do
-            NAME="$(basename "$f")"
-            jq -e --arg n "$NAME" 'any(.[]; .name == $n)' "${TMP}/assets.json" > /dev/null 2>&1 \
-              || MISSING="${MISSING} ${NAME}"
-          done
-          if [ -n "$MISSING" ]; then
-            echo "::error::Gitee Release 缺少附件:${MISSING}（重跑本工作流可续传，已传好的会自动跳过）"
-            exit 1
-          fi
-          echo "Gitee Release ${TAG} 全部附件同步完成"
-
       # ===== 产物就绪后，自动更新版本清单 update.json =====
-      # 必须放在 Release 创建之后，保证清单里的 apkUrl 指向的附件已经可以下载
+      # 必须放在 GitHub Release 创建之后（主链指向 Gitee，但那份附件是发布后手动补的）
       - name: Update update.json on main
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -216,7 +172,8 @@ jobs:
             CHANGELOG="- 发布 ${TAG}"
           fi
 
-          # 下载直链：Gitee（国内可直连）作主地址，GitHub 作备用地址；没配 GITEE_TOKEN 时只用 GitHub
+          # 下载直链：Gitee（国内可直连）作主地址，GitHub 作备用地址；没配 GITEE_TOKEN 时只用 GitHub。
+          # Gitee 侧的附件要等发布后手动上传，在那之前客户端会先 404 再回退到 GitHub 备用地址
           GITEE_APK_URL="https://gitee.com/Triabin/worklog/releases/download/${TAG}/worklog-${TAG}-arm64-v8a.apk"
           GITHUB_APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/worklog-${TAG}-arm64-v8a.apk"
           if [ -n "${GITEE_TOKEN:-}" ]; then

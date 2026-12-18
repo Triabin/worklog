@@ -170,7 +170,7 @@
 }
 ```
 
-* `versionCode` 必须等于发布 APK 的 versionCode（即 `pubspec.yaml` 里 `version: x.y.z+N` 的 `N`），客户端用它判断是否有新版本。
+* `versionCode` 必须等于发布 APK 的 versionCode（即 `pubspec.yaml` 里 `version: x.y.z+N` 的 `N`），客户端用它判断是否有新版本。注意分架构包安装进系统后，versionCode 还会被叠加 ABI 偏移（armeabi-v7a +1000、arm64-v8a +2000、x86_64 +4000），所以客户端拿的是 `versionCode % 1000`（`AppInfo.version()` 的 `buildNumber`），清单里始终写 `N`；工作流构建后会校验这个偏移是否仍符合预期。
 * `apkUrl` 必须是 **http(s) 直链**（Release 附件/对象存储）；蓝奏云分享页不是直链，不能用于应用内下载。
 * `apkUrlBackup` 可选，备用下载直链。主地址下载失败（HTTP 错误、超时、断流）时客户端会自动改用备用地址重试，两者都不通才提示更新失败。自动发布时 Gitee 为主、GitHub 为备用，没配 `GITEE_TOKEN` 时该字段留空。
 * `force: true` 或当前版本低于 `minVersionCode` 时，更新弹窗不可关闭。
@@ -178,18 +178,23 @@
 
 ### 发布流程
 
+> 一次性准备：release 构建使用固定 keystore（`android/key.properties` 指向，已被 git 忽略），CI 上没有这些文件，需要在仓库 Settings → Secrets and variables → Actions 里配置 `KEYSTORE_BASE64`（keystore 的 base64 文本）、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`，构建前由工作流还原成 `android/app/release.jks` 和 `android/key.properties`。keystore 与密码务必另行备份，丢失后无法再发布可覆盖升级的版本。
+
 1. 修改 `pubspec.yaml` 版本号（如 `0.2.0+2`，`+` 后的构建号必须递增）并提交、推送到 main。
 2. 打 tag 并推送：`git tag v0.2.0 && git push origin v0.2.0`。
-3. GitHub Actions（[.github/workflows/release.yml](.github/workflows/release.yml)）会自动构建分架构 APK、创建 Release（附件名 `worklog-v0.2.0-arm64-v8a.apk` 等），并在产物就绪后自动完成下面两步：
+3. GitHub Actions（[.github/workflows/release.yml](.github/workflows/release.yml)）会自动构建分架构 APK、创建 Release（附件名 `worklog-v0.2.0-arm64-v8a.apk` 等），并在产物就绪后自动更新 `update.json`：
    * 用 `pubspec.yaml` 的版本号生成本次 `update.json`（`versionCode` / `versionName` / `apkUrl`），`changelog` 取上一个 tag 到本次 tag 之间的提交标题，`force` / `minVersionCode` 沿用原清单，然后提交回 main；
-   * 配了 `GITEE_TOKEN` 时，把 Release 附件同步到 Gitee，并触发 Gitee 仓库的镜像拉取（Gitee 仓库是 GitHub 的镜像），让代码和 `update.json` 一并同步过去，最后轮询 Gitee 的 raw 清单确认真拿到新版本。
-4. 发布完成后自行验证：浏览器打开 `update.json` 的 raw 地址（加 `?t=时间戳` 绕过缓存）确认已是新版本，并打开 `apkUrl` 确认能下载。
+   * 配了 `GITEE_TOKEN` 时，`apkUrl` 写 Gitee 直链、`apkUrlBackup` 写 GitHub 直链（不再自动上传附件，见下方手动收尾）。
+4. 手动收尾 Gitee 侧（Gitee 仓库是 GitHub 的镜像，只能从 GitHub 单向拉取）：
+   * 在 Gitee 仓库点「强制同步」，把代码、tag 和 `update.json` 一并拉过去；
+   * 在 Gitee 创建与 tag 同名的 Release，上传三个 APK，文件名与 GitHub 侧保持一致（如 `worklog-v0.2.0-arm64-v8a.apk`），否则主下载链会 404、客户端只能回退 GitHub。
+5. 发布完成后自行验证：浏览器打开 `update.json` 的 raw 地址（加 `?t=时间戳` 绕过缓存）确认已是新版本，并打开 `apkUrl` 确认能下载。
 
 > `update.json` 绝不能和代码一起提前推送：它所在位置就是线上清单，提前生效会让用户在产物出现前看到 404 的更新。`workflow_dispatch` 手动触发不带 tag，不会更新清单。
 >
-> Gitee 仓库需先在「仓库镜像管理」里配置为从 GitHub 同步，最后一步的镜像拉取才能生效；拉取失败只会产生一条告警，不影响 GitHub 侧的发布，手动去 Gitee 点「强制同步」即可补救。
+> 工作流不再自动把 APK 推到 Gitee：GitHub Runner 上传 Gitee 的跨境带宽常常只有几十 KB/s，20MB 的包传不完就会把整个流程卡到超时。Gitee 侧的构建与发版后续再改为手动或 Gitee 流水线实现。
 
 ## 注意事项
 
 * 图片同步：当前 WebDAV 同步只上传/下载数据库文件，**品类图片仍只保存在本机**，换机恢复后图片会缺失（显示占位图）。考虑到部分 WebDAV 容量太小（例如坚果云），「是否同步图片」作为后续可选项，尚未实现。
-* 更新安装：覆盖安装要求前后版本签名一致；正式对外发布前应配置固定 keystore，避免用户无法覆盖升级。
+* 更新安装：覆盖安装要求前后版本签名一致。1.0.1 及更早版本是用 Flutter 默认 debug 签名发布的，切换到固定 keystore 后老用户无法覆盖升级（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`），需卸载重装（本地数据靠 WebDAV 备份恢复）；此后的版本必须一直用同一个 keystore 签名。

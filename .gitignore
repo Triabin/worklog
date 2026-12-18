@@ -49,3 +49,7 @@ app.*.map.json
 
 # 本地截图/临时产物
 .screenshots/
+
+# 签名相关
+android/key.properties
+*.jks
