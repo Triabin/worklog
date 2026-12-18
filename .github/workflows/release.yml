@@ -1,21 +1,17 @@
 name: Release APK
 
-# 推送 v 开头的 tag 时（如 v0.2.0）触发构建并自动创建 Release
 on:
   push:
     tags:
       - 'v*'
-  # 允许在 GitHub 网页端手动点击按钮触发，方便随时测试构建
   workflow_dispatch:
 
 permissions:
-  contents: write # 创建 Release 需要写权限
+  contents: write
 
 jobs:
   release:
     runs-on: ubuntu-latest
-    # GITEE_TOKEN 现在只用于判断 update.json 的下载主地址：配了就写 Gitee 主链 + GitHub 备用链
-    # （Gitee 侧的 Release 和 APK 改为发布后手动上传），没配就只写 GitHub 直链。
     env:
       GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
     steps:
@@ -31,8 +27,6 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      # 版本需与本地开发使用的 Flutter 保持一致，避免构建差异；
-      # 若该版本在 GitHub 上取不到，可改成 channel: stable
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -52,7 +46,6 @@ jobs:
       - name: Accept Android licenses
         run: yes | sdkmanager --licenses >/dev/null 2>&1 || true
 
-      # 项目里关闭了 AGP 自动下载（本地环境需要），CI 上放开以便自动拉取 NDK/编译平台
       - name: Allow Gradle to fetch missing SDK/NDK
         run: echo "android.builder.sdkDownload=true" >> android/gradle.properties
 
@@ -100,13 +93,9 @@ jobs:
           EOF
           echo "签名配置已生成：$(wc -c < android/app/release.jks) 字节 keystore，alias=${KEY_ALIAS}"
 
-      # 按 CPU 架构拆分，单包约 17~20MB；app-release.apk 胖包会到 50MB+
       - name: Build release APKs
         run: flutter build apk --release --split-per-abi
 
-      # 分架构包的 versionCode 会被 Flutter 叠加 ABI 偏移，客户端按 versionCode % 1000
-      # 还原成 pubspec 的构建号再和 update.json 比较；这里提前校验偏移没变，
-      # 避免 Flutter/AGP 升级后偏移规则变化导致更新检测静默失效
       - name: Verify split APK version codes
         run: |
           BUILD_NO=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f2)
@@ -144,8 +133,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # ===== 产物就绪后，自动更新版本清单 update.json =====
-      # 必须放在 GitHub Release 创建之后（主链指向 Gitee，但那份附件是发布后手动补的）
       - name: Update update.json on main
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -203,3 +190,40 @@ jobs:
           fi
           git commit -m "chore: 发布 ${TAG}，更新版本清单"
           git push origin main
+
+      # ===== 触发 Gitee 镜像同步 =====
+      - name: Trigger Gitee mirror sync
+        if: startsWith(github.ref, 'refs/tags/v') && env.GITEE_TOKEN != ''
+        shell: bash
+        env:
+          GITEE_OWNER: Triabin
+          GITEE_REPO: worklog
+        run: |
+          API="https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPO}"
+          RAW="https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}/raw/main/update.json"
+
+          echo "触发 Gitee 镜像同步..."
+          CODE=$(curl -sS -o /tmp/mirror.json -w '%{http_code}' -X POST \
+            "${API}/mirror/pull?access_token=${GITEE_TOKEN}" \
+            -H 'Content-Type: application/json' -d '{}') || CODE=000
+          echo "触发结果：HTTP ${CODE}"
+          case "$CODE" in
+            200|201|202|204) ;;
+            *)
+              echo "::warning::触发镜像同步失败（HTTP ${CODE}）：$(head -c 300 /tmp/mirror.json)，可到 Gitee 仓库手动点「强制同步」"
+              exit 0
+              ;;
+          esac
+
+          # 轮询 Gitee 的 raw 清单，确认新版本真的同步过去（镜像拉取是异步的）
+          EXPECT=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f2)
+          for i in $(seq 1 6); do
+            sleep 20
+            ACTUAL=$(curl -sS "${RAW}?t=$(date +%s)" | jq -r '.versionCode // empty' 2>/dev/null || true)
+            if [ "${ACTUAL}" = "${EXPECT}" ]; then
+              echo "Gitee 清单已同步到 versionCode=${ACTUAL}"
+              exit 0
+            fi
+            echo "  第 ${i} 次检查：Gitee 清单 versionCode=${ACTUAL:-未知}，期望 ${EXPECT}"
+          done
+          echo "::warning::Gitee 清单尚未同步到 versionCode=${EXPECT}，稍后到 Gitee 仓库点「强制同步」即可"

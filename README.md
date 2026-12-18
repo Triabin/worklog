@@ -186,7 +186,7 @@
    * 用 `pubspec.yaml` 的版本号生成本次 `update.json`（`versionCode` / `versionName` / `apkUrl`），`changelog` 取上一个 tag 到本次 tag 之间的提交标题，`force` / `minVersionCode` 沿用原清单，然后提交回 main；
    * 配了 `GITEE_TOKEN` 时，`apkUrl` 写 Gitee 直链、`apkUrlBackup` 写 GitHub 直链（不再自动上传附件，见下方手动收尾）。
 4. 手动收尾 Gitee 侧（Gitee 仓库是 GitHub 的镜像，只能从 GitHub 单向拉取）：
-   * 在 Gitee 仓库点「强制同步」，把代码、tag 和 `update.json` 一并拉过去；
+   * 工作流最后会自动调用一次镜像同步接口，把代码、tag 和 `update.json` 拉过去；触发失败或清单没跟上时，会打一条告警，去 Gitee 仓库点「强制同步」即可；
    * 在 Gitee 创建与 tag 同名的 Release，上传三个 APK，文件名与 GitHub 侧保持一致（如 `worklog-v0.2.0-arm64-v8a.apk`），否则主下载链会 404、客户端只能回退 GitHub。
 5. 发布完成后自行验证：浏览器打开 `update.json` 的 raw 地址（加 `?t=时间戳` 绕过缓存）确认已是新版本，并打开 `apkUrl` 确认能下载。
 
