@@ -1,9 +1,9 @@
 {
   "versionCode": 1,
-  "versionName": "",
-  "changelog": "",
-  "apkUrl": "",
-  "apkUrlBackup": "",
+  "versionName": "1.0.0",
+  "changelog": "- 清空了旧的release和tag，版本号改为从1.0.0+1重新开始\n- 加入了签名逻辑，同步修改构建流程，去除workflow中上传到Gitee部分\n- chore: 发布 v1.0.1，更新版本清单\n- GitHub上传apk到gitee超时问题\n- GitHub上传apk到gitee超时问题\n- chore: 发布 v1.0.1，更新版本清单\n- 解决deprecated问题，完善自动检查更新和发版逻辑\n- 配置将构建好的打包结果上传到Gitee\n- 配置将构建好的打包结果上传到Gitee\n- 解决构建报错问题\n- 解决构建报错问题\n- 解决构建报错问题\n- 允许在 GitHub 网页端手动点击按钮触发\n- feat: 同步/更新/计件精度等多项完善\n- feat: 工时记录 App 初始版本\n- Initial commit",
+  "apkUrl": "https://gitee.com/Triabin/worklog/releases/download/v1.0.0/worklog-v1.0.0-arm64-v8a.apk",
+  "apkUrlBackup": "https://github.com/Triabin/worklog/releases/download/v1.0.0/worklog-v1.0.0-arm64-v8a.apk",
   "force": false,
   "minVersionCode": 1
 }
