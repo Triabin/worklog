@@ -197,7 +197,19 @@ class _CategoryPageState extends ConsumerState<CategoryPage> {
                     onTap: () => _showImageSourceSheet(),
                     child: Column(
                       children: [
-                        CategoryImage(relativePath: _imagePath, size: 110),
+                        Stack(
+                          children: [
+                            CategoryImage(
+                                relativePath: _imagePath, size: 110),
+                            // 右上角徽标：查看大图；点图片本身仍是更换图片
+                            Positioned(
+                              top: 0,
+                              right: 0,
+                              child: CategoryImagePreviewBadge(
+                                  relativePath: _imagePath),
+                            ),
+                          ],
+                        ),
                         const SizedBox(height: 6),
                         Text(_imagePath == null ? '添加图片（推荐）' : '更换图片',
                             style: TextStyle(color: Colors.grey.shade700)),

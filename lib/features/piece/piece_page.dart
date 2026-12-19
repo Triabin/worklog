@@ -69,8 +69,8 @@ class PiecePage extends ConsumerWidget {
                 padding: const EdgeInsets.all(12),
                 gridDelegate:
                     const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 3,
-                  childAspectRatio: 0.85,
+                  crossAxisCount: 2,
+                  childAspectRatio: 0.8,
                   crossAxisSpacing: 10,
                   mainAxisSpacing: 10,
                 ),
@@ -102,7 +102,22 @@ class _CategoryCard extends ConsumerWidget {
           padding: const EdgeInsets.all(8),
           child: Column(
             children: [
-              CategoryImage(relativePath: category.imagePath, size: 64),
+              // 图片铺满卡片剩余空间，右上角小徽标可全屏预览；
+              // 点图片本身仍是记件，避免选品类时误触
+              Expanded(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    CategoryImage(
+                        relativePath: category.imagePath, size: null),
+                    Align(
+                      alignment: Alignment.topRight,
+                      child: CategoryImagePreviewBadge(
+                          relativePath: category.imagePath),
+                    ),
+                  ],
+                ),
+              ),
               const SizedBox(height: 6),
               Text(
                 category.name,
@@ -263,7 +278,7 @@ class _QuantitySheetState extends ConsumerState<_QuantitySheet> {
         children: [
           Row(
             children: [
-              CategoryImage(relativePath: widget.category.imagePath, size: 48),
+              CategoryImage(relativePath: widget.category.imagePath, size: 56),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(

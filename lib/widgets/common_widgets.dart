@@ -126,9 +126,10 @@ class WorkEntryTile extends StatelessWidget {
 }
 
 /// 异步加载品类图片并显示；无图时显示占位
+/// [size] 为 null 时铺满父容器（配合 Expanded 使用）
 class CategoryImage extends StatelessWidget {
   final String? relativePath;
-  final double size;
+  final double? size;
   const CategoryImage({super.key, this.relativePath, this.size = 56});
 
   @override
@@ -146,17 +147,21 @@ class CategoryImage extends StatelessWidget {
         if (!file.existsSync()) return _placeholder(context);
         return ClipRRect(
           borderRadius: BorderRadius.circular(12),
-          child: Image.file(file, width: size, height: size, fit: BoxFit.cover),
+          child: _fill(Image.file(file, fit: BoxFit.cover)),
         );
       },
     );
   }
 
+  /// size 为 null 时铺满父容器，否则固定为正方形
+  Widget _fill(Widget child) {
+    if (size == null) return SizedBox.expand(child: child);
+    return SizedBox(width: size, height: size, child: child);
+  }
+
   Widget _placeholder(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Container(
-      width: size,
-      height: size,
+    return _fill(Container(
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(12),
@@ -164,8 +169,58 @@ class CategoryImage extends StatelessWidget {
       child: Icon(
         Icons.image,
         color: scheme.onSurfaceVariant,
-        size: size * 0.5,
+        size: size == null ? 32 : size! * 0.5,
+      ),
+    ));
+  }
+}
+
+/// 叠在图片右上角的预览按钮：只有点到这个小徽标才全屏预览，
+/// 避免"点图即预览"在记件时造成的误触
+class CategoryImagePreviewBadge extends StatelessWidget {
+  final String? relativePath;
+  const CategoryImagePreviewBadge({super.key, required this.relativePath});
+
+  @override
+  Widget build(BuildContext context) {
+    if (relativePath == null || relativePath!.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.all(4),
+      child: Material(
+        color: Colors.black54,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () => showCategoryImagePreview(context, relativePath),
+          child: const Padding(
+            padding: EdgeInsets.all(3),
+            child: Icon(Icons.zoom_out_map, size: 14, color: Colors.white),
+          ),
+        ),
       ),
     );
   }
+}
+
+/// 全屏预览品类图片：黑底、可双指缩放，点击任意位置关闭
+Future<void> showCategoryImagePreview(
+    BuildContext context, String? relativePath) async {
+  if (relativePath == null || relativePath.isEmpty) return;
+  final abs = await ImageStorage.absolute(relativePath);
+  final file = File(abs);
+  if (!context.mounted || !file.existsSync()) return;
+  await showDialog<void>(
+    context: context,
+    barrierColor: Colors.black,
+    builder: (ctx) => GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => Navigator.pop(ctx),
+      child: InteractiveViewer(
+        maxScale: 5,
+        child: Center(child: Image.file(file, fit: BoxFit.contain)),
+      ),
+    ),
+  );
 }
